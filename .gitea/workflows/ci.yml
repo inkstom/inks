@@ -1,5 +1,7 @@
-# Runs on every push and pull request. Needs a macOS act_runner registered
-# with the label "macos" (see README › Continuous integration).
+# Runs on every push and pull request (and gates Renovate automerge) on the
+# Linux runner. internal/ui and cmd/inks need Cocoa through cgo (gioui's
+# AppKitViewEvent, internal/macmenu), so they can't be built, vetted or
+# tested here; run `make test app selftest` on a Mac for those.
 name: CI
 on:
   push:
@@ -8,7 +10,7 @@ on:
 
 jobs:
   test:
-    runs-on: macos
+    runs-on: nuc-docker
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -16,13 +18,8 @@ jobs:
           go-version-file: go.mod
       - name: Formatting
         run: test -z "$(gofmt -l cmd internal)" || { gofmt -l cmd internal; exit 1; }
-      - name: Vet and unit tests
-        run: make test
-      - name: Build the app
-        run: make app
-      # The self-test opens a window, so the runner must run inside a
-      # logged-in user session. Set the repository variable INKS_GUI_TESTS
-      # to "true" to enable it.
-      - name: End-to-end self-test
-        if: vars.INKS_GUI_TESTS == 'true'
-        run: make selftest
+      - name: Vet and unit tests (all but the macOS-only UI)
+        run: |
+          PKGS=$(go list ./... | grep -v -e /internal/ui$ -e /cmd/inks$)
+          go vet $PKGS
+          go test $PKGS

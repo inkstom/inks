@@ -285,10 +285,10 @@ To publish from your own Mac instead: `make release`, then
 
 `.gitea/workflows/` holds two Gitea Actions workflows:
 
-- **CI** (every push to `main` and every pull request): formatting, `go vet`, unit tests and an app build, plus `make selftest` when the repository variable `INKS_GUI_TESTS` is `true`.
+- **CI** (every push to `main` and every pull request) runs on the Linux runner (`nuc-docker`): formatting, then `go vet` and unit tests for every package except `internal/ui` and `cmd/inks`, which need Cocoa. Run `make test app selftest` on a Mac for those.
 - **Release** (tags `v*`, which must match `VERSION`): tests, then builds and publishes the disk image.
 
-Both need a macOS [act_runner](https://docs.gitea.com/usage/actions/act-runner) registered with the label `macos` and running in host mode (not Docker), with the Xcode Command Line Tools installed. For the self-test, run the runner inside a logged-in user session (for example as a LaunchAgent), since it opens a window. If the automatic token can't create releases, add a personal access token with repository write access as the `RELEASE_TOKEN` secret.
+Release needs a macOS [act_runner](https://docs.gitea.com/usage/actions/act-runner) registered with the label `macos` and running in host mode (not Docker), with the Xcode Command Line Tools installed. If the automatic token can't create releases, add a personal access token with repository write access as the `RELEASE_TOKEN` secret.
 
 ## License
 
