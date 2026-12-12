@@ -4,7 +4,7 @@ go 1.27.1
 
 require (
 	gioui.org v0.10.3
-	github.com/alecthomas/chroma/v2 v2.27.0
+	github.com/alecthomas/chroma/v3 v3.1.1
 	github.com/dlclark/regexp2/v2 v2.14.0
 	golang.org/x/image v0.49.0
 )
