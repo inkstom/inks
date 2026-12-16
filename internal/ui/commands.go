@@ -574,6 +574,36 @@ func (a *App) registerCommands() {
 			d.reveal = true
 		}
 	})
+	reg("toggle_markdown_preview", "Markdown: Toggle Reading View", func(map[string]any) {
+		if d := a.doc(); isMarkdown(d) {
+			a.setReading(d, !d.reading)
+		} else {
+			a.setStatus("Reading view is for Markdown files", 0)
+		}
+	})
+	md := func(name, caption string, fn func(d *Doc)) {
+		text(name, "Markdown: "+caption, func(d *Doc, _ map[string]any) {
+			if !d.reading {
+				fn(d)
+			}
+		})
+	}
+	md("markdown_bold", "Bold", func(d *Doc) { d.M.WrapSelections("**") })
+	md("markdown_italic", "Italic", func(d *Doc) { d.M.WrapSelections("_") })
+	md("markdown_strikethrough", "Strikethrough", func(d *Doc) { d.M.WrapSelections("~~") })
+	md("markdown_code", "Inline Code", func(d *Doc) { d.M.WrapSelections("`") })
+	md("markdown_link", "Link", func(d *Doc) { d.M.InsertLink() })
+	md("markdown_heading", "Heading", func(d *Doc) {
+		next := map[string]string{"# ": "## ", "## ": "### ", "### ": "### "}[d.M.LineMarker(d.M.MainSel().Head.Line)]
+		if next == "" {
+			next = "# "
+		}
+		d.M.ToggleLinePrefix(next)
+	})
+	md("markdown_bullet_list", "Bulleted List", func(d *Doc) { d.M.ToggleLinePrefix("- ") })
+	md("markdown_numbered_list", "Numbered List", func(d *Doc) { d.M.ToggleLinePrefix("1. ") })
+	md("markdown_task_list", "Task List", func(d *Doc) { d.M.ToggleLinePrefix("- [ ] ") })
+	md("markdown_quote", "Quote", func(d *Doc) { d.M.ToggleLinePrefix("> ") })
 	reg("toggle_minimap", "View: Toggle Minimap", func(map[string]any) { a.setSetting("draw_minimap", !a.set.Bool("draw_minimap")) })
 	reg("toggle_indent_guides", "View: Toggle Indent Guides", func(map[string]any) {
 		a.setSetting("draw_indent_guides", !a.set.Bool("draw_indent_guides"))

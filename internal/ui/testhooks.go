@@ -928,6 +928,9 @@ func snapshotScenes(a *App, base string) {
 		}
 		time.Sleep(200 * time.Millisecond)
 		shot("wrap")
+		a.setReading(md, true)
+		shot("reading")
+		a.setReading(md, false)
 		a.activate(d)
 	}
 	a.showGoto("model")

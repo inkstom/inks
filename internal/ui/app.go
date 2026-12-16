@@ -461,7 +461,21 @@ func (a *App) layoutEditorArea(gtx layout.Context) layout.Dimensions {
 		a.layoutNoTabs(gtx)
 		return layout.Dimensions{Size: gtx.Constraints.Max}
 	}
-	return a.layoutEditor(gtx, d)
+	if !isMarkdown(d) || a.distractionFree {
+		if d.reading {
+			a.setReading(d, false) // e.g. the syntax was changed away from Markdown
+		}
+		return a.layoutEditor(gtx, d)
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.layoutMarkdownBar(gtx, d) }),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			if d.reading {
+				return a.layoutReading(gtx, d)
+			}
+			return a.layoutEditor(gtx, d)
+		}),
+	)
 }
 
 // layoutNoTabs draws an editor area with no tabs: a few ways to go on.
@@ -563,11 +577,13 @@ func (a *App) handleKeys(gtx layout.Context) {
 				}
 				continue
 			}
-			if d != nil {
+			if d != nil && d.reading {
+				a.readingKey(d, e)
+			} else if d != nil {
 				a.editorKey(d, e)
 			}
 		case key.EditEvent:
-			if d != nil {
+			if d != nil && !d.reading {
 				a.imeEdit(d, e)
 				a.recordText(e.Text)
 				a.afterEdit(d)

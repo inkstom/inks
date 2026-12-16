@@ -6,6 +6,7 @@ require (
 	gioui.org v0.10.3
 	github.com/alecthomas/chroma/v2 v2.27.0
 	github.com/dlclark/regexp2/v2 v2.2.1
+	github.com/yuin/goldmark v1.8.8
 	golang.org/x/image v0.26.0
 )
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.0 — 2026-12-16
+
+- **Markdown Reading view:** Markdown files get a toolbar under the tabs. **Source | Reading** switches to the file rendered and read-only: headings, emphasis, inline code and code blocks, links, lists and task lists, quotes, rules and tables. Links open in the browser, or in inks for local files. Also ⌥⌘V, **View › Markdown Reading View** and the tab's right-click menu.
+- **Markdown formatting:** the toolbar, **Edit › Markdown** and the Command Palette make the selection (or the word at the caret) bold, italic, strikethrough, code or a link, and toggle each off again. Heading cycles `#` → `##` → `###` → none; bulleted, numbered and task lists and quotes toggle on the selected lines.
+
 ## 1.3.1 — 2026-11-11
 
 - Fixed: the side bar's file list didn't scroll when the pointer was over the files (only over the empty space below them, which a long list doesn't have). A scroll bar thumb now shows when the list is longer than the side bar.
