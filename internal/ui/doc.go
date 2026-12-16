@@ -46,6 +46,13 @@ type Doc struct {
 	blink          time.Time
 	asking         bool         // a "changed on disk" prompt is open
 	preview        bool         // transient tab from a side bar click
+	reading        bool         // Markdown shown rendered (reading.go)
+	wasReadOnly    bool         // ReadOnly before reading
+	readY          float32      // Reading view scroll
+	mdView         *mdView
+	mdBlocks       []mdBlock
+	mdVer          int
+	mdTags         [16]int // Markdown toolbar buttons
 	inval          atomic.Value // func(): redraws the window showing the document
 
 	ID        int

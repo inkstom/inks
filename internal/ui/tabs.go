@@ -265,6 +265,10 @@ func (a *App) tabMenu(d *Doc) {
 			item{"Copy Relative Path", func() { a.copyText(filepath.ToSlash(a.relPath(d.Path))) }},
 			item{"Reveal in Finder", func() { go platform.Reveal(d.Path) }})
 	}
+	if isMarkdown(d) {
+		label := map[bool]string{false: "Open Reading View", true: "Show Source"}[d.reading]
+		items = append(items, item{"", nil}, item{label, func() { a.setReading(d, !d.reading) }})
+	}
 	if d.preview {
 		items = append(items, item{"", nil}, item{"Keep Open", func() { d.preview = false }})
 	}
