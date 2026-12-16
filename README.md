@@ -4,7 +4,7 @@ A fast, keyboard-driven text editor for code and prose. inks is a native macOS a
 
 ## Install
 
-Download `inks_<version>_arm64.dmg` from the [releases](https://gitea.tinks.us/inkstom/inks-go/releases), open it and drag **inks** to Applications.
+Download `inks_<version>_arm64.dmg` from the [releases](https://github.com/inkstom/inks/releases), open it and drag **inks** to Applications.
 
 inks is signed ad hoc, not by an Apple developer account, so the first launch is blocked. Right-click inks in Applications and choose **Open**, or allow it in **System Settings › Privacy & Security**. To skip the check for a copy you built or trust:
 
