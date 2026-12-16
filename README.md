@@ -274,12 +274,23 @@ Useful environment variables:
 
 ## Releasing
 
-1. Update `VERSION` and add a section to `CHANGELOG.md`.
-2. Commit, then tag and push: `git tag -a v1.0.1 -m "inks 1.0.1" && git push origin main v1.0.1`.
-3. The release workflow tests, builds the disk image and publishes a Gitea release with the changelog section as its notes.
+Releases are published on [GitHub](https://github.com/inkstom/inks/releases) from your own Mac, with the [GitHub CLI](https://cli.github.com).
 
-To publish from your own Mac instead: `make release`, then
-`GITEA_URL=https://gitea.tinks.us GITEA_REPO=inkstom/inks-go GITEA_TOKEN=… sh scripts/gitea-release.sh v1.0.1 dist/*.dmg`.
+1. Update `VERSION` and add a section to `CHANGELOG.md`, then merge that to `main` with a pull request.
+2. Tag the merged `main` and push the tag:
+
+   ```bash
+   git switch main && git pull
+   git tag -a v1.0.1 -m "inks 1.0.1" && git push origin v1.0.1
+   ```
+
+3. Test and build the disk image, then publish it with the version's changelog section as the release notes:
+
+   ```bash
+   make release
+   awk '/^## 1.0.1 /{f=1;next} /^## /{f=0} f' CHANGELOG.md > dist/notes.md
+   gh release create v1.0.1 --verify-tag --title "inks 1.0.1" --notes-file dist/notes.md dist/inks_1.0.1_arm64.dmg
+   ```
 
 ## Continuous integration
 
