@@ -11,8 +11,8 @@ github.com/alecthomas/chroma/v3 v3.1.1 h1:Wuxco+fr3+E1I1Z3qjFfpzzGaG7Obcew2Gae8B
 github.com/alecthomas/chroma/v3 v3.1.1/go.mod h1:RUPHiAmtahMabYOxQg5teyxZnUgx81jTEhSNIasNO0o=
 github.com/alecthomas/repr v0.5.4 h1:OVP7JEcuzU9CCDsT6STCr3rg17oQfWILtPWd2EG0uN4=
 github.com/alecthomas/repr v0.5.4/go.mod h1:Fr0507jx4eOXV7AlPV6AVZLYrLIuIeSOWtW57eE/O/4=
-github.com/dlclark/regexp2/v2 v2.15.0 h1:7RSGElS8SAn31aSs31sLVHriJj93ev4DClV544W/l6M=
-github.com/dlclark/regexp2/v2 v2.15.0/go.mod h1:avUrQvPaLz2DrFNHJF0taWAFFX2C1GMSSoeiqFjcBmU=
+github.com/dlclark/regexp2/v2 v2.15.1 h1:snM7tr9B5wX+NScqrQG3O6I0u55YOSmYEuTLpfKhRmQ=
+github.com/dlclark/regexp2/v2 v2.15.1/go.mod h1:avUrQvPaLz2DrFNHJF0taWAFFX2C1GMSSoeiqFjcBmU=
 github.com/go-text/typesetting v0.3.5 h1:XZPUooClHY0Vf/rFyUyuPRNEkawARaFzLMQcXLSEyPk=
 github.com/go-text/typesetting v0.3.5/go.mod h1:XZO1hD+nQVyvVa5IicQk7FsCa4PFQaJ2soWAP1f//68=
 github.com/go-text/typesetting-utils v0.0.0-20260419141703-4ffe8874dabc h1:8FGo2It5K75XkavhTiCKExUfVaVDS1feBnLCru5qeoY=
