@@ -27,7 +27,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
-  <key>NSHumanReadableCopyright</key><string>© 2026 Thomas Inks. MIT License.</string>
+  <key>NSHumanReadableCopyright</key><string>© 2026 Thomas Inks. Apache License 2.0.</string>
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>
