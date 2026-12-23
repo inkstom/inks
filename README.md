@@ -292,4 +292,4 @@ Release needs a macOS [act_runner](https://docs.gitea.com/usage/actions/act-runn
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The side bar icons and their fonts are by their authors under the MIT, ISC and SIL OFL licenses; see [internal/icons/LICENSES.md](internal/icons/LICENSES.md).
+Apache-2.0, see [LICENSE](LICENSE). The side bar icons and their fonts are by their authors under the MIT, ISC and SIL OFL licenses; see [internal/icons/LICENSES.md](internal/icons/LICENSES.md).
