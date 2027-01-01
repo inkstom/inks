@@ -13,6 +13,7 @@ import (
 
 	"inks/internal/buffer"
 	"inks/internal/fuzzy"
+	"inks/internal/vault"
 )
 
 // Autocomplete: words from open documents plus plugin completions, shown
@@ -33,6 +34,11 @@ type Completer struct {
 	plugin  []completion
 	index   int
 	ver     int
+
+	wiki, wikiSkip bool // completing a [[wikilink]]; "]]" already follows the caret (wikilinks.go)
+	entIdx         *vault.Index
+	entGen         int
+	ents           []vault.Entry
 }
 
 func newCompleter(a *App) *Completer { return &Completer{a: a} }
@@ -59,6 +65,9 @@ func prefixAt(d *Doc) string {
 // afterType is called after text was typed: open, refresh or close the list.
 func (c *Completer) afterType(d *Doc, typed string) {
 	a := c.a
+	if c.wikiComplete(d) {
+		return
+	}
 	if !a.set.Bool("auto_complete") || len(d.M.Sels) > 64 {
 		c.hide()
 		return
@@ -72,6 +81,9 @@ func (c *Completer) afterType(d *Doc, typed string) {
 }
 
 func (c *Completer) refresh(d *Doc) {
+	if c.wikiComplete(d) {
+		return
+	}
 	prefix := prefixAt(d)
 	if utf8.RuneCountInString(prefix) < max(1, c.a.set.Int("auto_complete_min_chars")) {
 		c.hide()
@@ -263,6 +275,11 @@ func (c *Completer) accept() {
 			}
 		}
 	}
+	if c.wiki && c.wikiSkip {
+		for i := range out {
+			out[i] = buffer.Cursor(buffer.Pos{Line: out[i].Head.Line, Col: out[i].Head.Col + 2})
+		}
+	}
 	m.SetSels(out, m.Main)
 	c.hide()
 	c.a.afterEdit(d)
@@ -274,7 +291,7 @@ func (c *Completer) Layout(gtx layout.Context, d *Doc, g editorGeom) {
 		return
 	}
 	a := c.a
-	if c.ver != d.M.Buf.Version() || prefixAt(d) != c.prefix {
+	if c.ver != d.M.Buf.Version() || c.currentPrefix(d) != c.prefix {
 		c.hide()
 		return
 	}

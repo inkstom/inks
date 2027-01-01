@@ -585,6 +585,9 @@ func (a *App) gotoDefinition() {
 		return
 	}
 	r := d.M.MainSel()
+	if r.Empty() && a.followLinkAt(d, r.Head) {
+		return
+	}
 	s, e := r.Start(), r.End()
 	if r.Empty() {
 		var ok bool

@@ -501,6 +501,7 @@ func (a *App) layoutSidebar(gtx layout.Context) layout.Dimensions {
 		}
 		return layout.Dimensions{Size: image.Pt(w, h)}
 	}
+	h -= a.layoutBacklinks(gtx, w, h)
 	t := a.tree
 	rows := t.rows()
 	if len(t.rowTags) < len(rows) {

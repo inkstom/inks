@@ -52,8 +52,10 @@ type Doc struct {
 	mdView         *mdView
 	mdBlocks       []mdBlock
 	mdVer          int
-	mdTags         [16]int      // Markdown toolbar buttons
-	inval          atomic.Value // func(): redraws the window showing the document
+	mdTags         [16]int       // Markdown toolbar buttons
+	pv             *previewState // set on a side preview of another document (mdpreview.go)
+	topLine        int           // first line shown by the editor, for side previews
+	inval          atomic.Value  // func(): redraws the window showing the document
 
 	ID        int
 	pts       *pointIndex

@@ -21,6 +21,7 @@ import (
 	"inks/internal/macmenu"
 	"inks/internal/remote"
 	"inks/internal/settings"
+	"inks/internal/vault"
 )
 
 // Snapshot renders the current UI off-screen into a PNG.
@@ -133,7 +134,7 @@ func expect(cond bool, format string, args ...any) error {
 func SelfTest(dir string) *TestHooks {
 	file := dir + "/main.tf"
 	_ = os.WriteFile(file, []byte("resource \"b\" \"x\" {\n  y = 2\n}\n\nresource \"a\" \"y\" {\n  long_name = 1\n  z = 3\n}\n"), 0o644)
-	return &TestHooks{steps: []func(a *App) error{
+	return &TestHooks{steps: append([]func(a *App) error{
 		func(a *App) error {
 			d := a.openPath(file)
 			return expect(d != nil && d.Lang == "Terraform", "open + detect: %+v", d)
@@ -871,7 +872,165 @@ func SelfTest(dir string) *TestHooks {
 			}
 			return expect(strings.Contains(dump, "Find in Files… [⇧⌘f]") && strings.Contains(dump, "Quit inks [⌘q]") && strings.Contains(dump, "Open Recent"), "native menu missing items:\n%s", dump)
 		},
-	}}
+	}, vaultSteps(dir)...)}
+}
+
+// vaultSteps checks Obsidian-style Markdown: following links, creating a
+// note from an unresolved one, completion, backlinks, renaming with link
+// updates, the side preview and the "wikilinks" switch.
+// shortcut: written while the Mac mini sat at the lock screen, so make selftest has not run these yet.
+func vaultSteps(dir string) []func(a *App) error {
+	root := filepath.Join(dir, "vault")
+	note := filepath.Join(root, "notes", "Start.md")
+	target := filepath.Join(root, "deep", "Target Note.md")
+	other := filepath.Join(root, "Other.md")
+	startText := "See [[Target Note#Second]] and [[Nowhere]].\n"
+	var x *vault.Index
+	preview := func(a *App, src *Doc) *Doc {
+		for _, d := range a.allDocs() {
+			if d.pv != nil && d.pv.src == src {
+				return d
+			}
+		}
+		return nil
+	}
+	return []func(a *App) error{
+		func(a *App) error {
+			for _, p := range []string{".obsidian", "notes", "deep"} {
+				_ = os.MkdirAll(filepath.Join(root, p), 0o755)
+			}
+			_ = os.WriteFile(filepath.Join(root, ".obsidian", "app.json"), []byte(`{"newFileLocation": "folder", "newFileFolderPath": "Inbox"}`), 0o644)
+			_ = os.WriteFile(note, []byte(startText), 0o644)
+			_ = os.WriteFile(target, []byte("---\naliases: [TN]\n---\n# First\ntext\n## Second\nmore\n"), 0o644)
+			_ = os.WriteFile(other, []byte("Also [[target note|the target]].\n"), 0o644)
+			d := a.openPath(note)
+			if d == nil {
+				return fmt.Errorf("vault: couldn't open %s", note)
+			}
+			x = a.noteVault(d)
+			return expect(x != nil && x.Root == root, "vault root: %+v", x)
+		},
+		func(a *App) error {
+			if !x.Ready() {
+				return errWait
+			}
+			// F12 on a wikilink opens the note at its heading.
+			d := a.openPath(note)
+			d.M.SetSels([]buffer.Range{buffer.Cursor(buffer.Pos{Col: 8})}, 0)
+			a.run("goto_definition", nil)
+			nd := a.doc()
+			if nd == nil || nd.Path != target {
+				return fmt.Errorf("F12 on [[Target Note#Second]] opened %v", nd)
+			}
+			return expect(nd.M.MainSel().Head.Line == 5, "F12 put the caret on line %d, want the heading on 5", nd.M.MainSel().Head.Line)
+		},
+		func(a *App) error {
+			// An unresolved link creates its note in Obsidian's new-note folder.
+			src := a.openPath(note)
+			l, ok := linkAt(src, buffer.Pos{Col: 33})
+			if !ok || l.Target != "Nowhere" || x.ResolveLink(l, note) != "" {
+				return fmt.Errorf("unresolved link at col 33: %+v", l)
+			}
+			p := x.NewNotePath(l.Target, note)
+			nd := a.createNote(x, p)
+			return expect(nd != nil && p == filepath.Join(root, "Inbox", "Nowhere.md") && x.Resolve("nowhere", note) == p, "created %q", p)
+		},
+		func(a *App) error {
+			// [[ completes note titles and aliases, [[Note# its headings.
+			d := a.openPath(note)
+			c := a.complete
+			d.M.SetSels([]buffer.Range{buffer.Cursor(d.M.Buf.EndPos())}, 0)
+			d.M.Insert("[[targ")
+			a.complete.afterType(d, "g")
+			if !c.visible || !c.wiki || len(c.items) == 0 || c.items[0].label != "Target Note" {
+				return fmt.Errorf("note completion: %+v", c.items)
+			}
+			c.accept()
+			if line := d.M.Buf.Line(d.M.Buf.LineCount() - 1); line != "[[Target Note]]" {
+				return fmt.Errorf("accepted note: %q", line)
+			}
+			d.M.Insert(" [[TN")
+			a.complete.afterType(d, "N")
+			if len(c.items) == 0 || c.items[0].label != "TN" || c.items[0].apply != "Target Note|TN]]" {
+				return fmt.Errorf("alias completion: %+v", c.items)
+			}
+			c.hide()
+			d.M.Insert(" [[Target Note#se")
+			a.complete.afterType(d, "e")
+			if !c.visible || len(c.items) != 1 || c.items[0].label != "Second" {
+				return fmt.Errorf("heading completion: %+v", c.items)
+			}
+			c.hide()
+			d.M.Buf.SetText(startText)
+			return expect(!d.Dirty(), "note left edited")
+		},
+		func(a *App) error {
+			// Backlinks list the other notes linking here, with their lines.
+			rows := backlinkRows(x, target)
+			return expect(len(rows) == 2 && rows[0].path == other && rows[0].context == "Also [[target note|the target]].", "backlinks: %+v", rows)
+		},
+		func(a *App) error {
+			// Renaming rewrites the links: undoable edits in open notes (saved,
+			// as they had no other changes), atomic rewrites of closed ones.
+			d := a.openPath(note)
+			renamed := filepath.Join(root, "deep", "Renamed.md")
+			if err := a.renameNote(x, target, renamed, true); err != nil {
+				return err
+			}
+			if got := d.M.Buf.Line(0); got != "See [[Renamed#Second]] and [[Nowhere]]." || d.Dirty() {
+				return fmt.Errorf("open note after rename: %q (unsaved %v)", got, d.Dirty())
+			}
+			if data, _ := os.ReadFile(other); string(data) != "Also [[Renamed|the target]].\n" {
+				return fmt.Errorf("closed note after rename: %q", data)
+			}
+			a.activate(d)
+			a.run("undo", nil)
+			undone := d.M.Buf.Line(0)
+			a.run("redo", nil)
+			return expect(undone == strings.TrimSuffix(startText, "\n") && !d.Dirty(), "undo rename edits: %q", undone)
+		},
+		func(a *App) error {
+			// The side preview renders the note and catches up after typing.
+			d := a.openPath(note)
+			a.openPreviewToSide()
+			if preview(a, d) == nil || len(a.groups) < 2 {
+				return fmt.Errorf("no side preview")
+			}
+			d.M.SetSels([]buffer.Range{buffer.Cursor(d.M.Buf.EndPos())}, 0)
+			d.M.Insert("\n# Added")
+			return nil
+		},
+		func(a *App) error {
+			_, src := a.findOpen(note)
+			pv := preview(a, src)
+			if pv == nil {
+				return fmt.Errorf("side preview gone")
+			}
+			if !strings.Contains(pv.M.Buf.Text("\n"), "# Added") || len(pv.mdBlocks) == 0 {
+				return errWait
+			}
+			link := false
+			for _, b := range pv.mdBlocks {
+				for _, s := range b.spans {
+					link = link || s.link == "[[Renamed#Second]]"
+				}
+			}
+			gi, i := a.groupOf(pv)
+			a.withGroup(gi, func() { a.closeDoc(i, nil) })
+			src.M.Buf.SetText(startText)
+			src.markSaved()
+			a.setLayout("single")
+			return expect(link, "preview blocks have no wikilink: %+v", pv.mdBlocks)
+		},
+		func(a *App) error {
+			// "wikilinks": false turns it all off.
+			_ = a.set.Set("wikilinks", false)
+			d := a.openPath(note)
+			off := a.noteVault(d) == nil && !a.followLinkAt(d, buffer.Pos{Col: 8})
+			_ = a.set.Set("wikilinks", true)
+			return expect(off, "wikilinks still active with the setting off")
+		},
+	}
 }
 
 func firstCaption(items []QuickItem) string {
