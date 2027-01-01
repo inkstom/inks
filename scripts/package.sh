@@ -42,7 +42,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 # Ad hoc signature: no developer account needed, but the bundle is sealed,
 # so macOS reports "unidentified developer" rather than "damaged".
-codesign --force --deep --sign - "$APP"
+# Signing hook: INKS_SIGN_IDENTITY="Developer ID Application: … (TEAMID)"
+# signs with that identity and the hardened runtime instead.
+if [ -n "${INKS_SIGN_IDENTITY:-}" ]; then
+  codesign --force --deep --options runtime --timestamp --sign "$INKS_SIGN_IDENTITY" "$APP"
+else
+  codesign --force --deep --sign - "$APP"
+fi
 echo "Built $APP ($(du -sh "$APP" | cut -f1))"
 if pgrep -qf "$(pwd)/$APP/Contents/MacOS/inks"; then
   echo "inks is already running: quit it (⌘Q) before opening, or the old build stays open"

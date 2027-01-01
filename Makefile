@@ -6,7 +6,7 @@
 #   make selftest   end-to-end checks in a real window
 #   make app        build/inks.app
 #   make dmg        dist/inks_<version>_<arch>.dmg
-#   make release    test, then app and dmg
+#   make release    test, then app, dmg and dist/SHA256SUMS
 #   make clean      remove build output
 
 VERSION := $(shell cat VERSION)
@@ -36,7 +36,10 @@ app:
 dmg: app
 	sh scripts/make-dmg.sh
 
+# SHA256SUMS goes on the release too: in-app updates refuse an image
+# that doesn't match it.
 release: test dmg
+	cd dist && shasum -a 256 inks_$(VERSION)_*.dmg > SHA256SUMS
 
 clean:
 	rm -rf build dist

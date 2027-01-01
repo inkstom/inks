@@ -13,4 +13,10 @@ cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 hdiutil create -quiet -volname inks -srcfolder "$STAGE" -ov -format UDZO "$OUT"
 rm -rf "$STAGE"
+# Notarization hook: with INKS_NOTARY_PROFILE set (a notarytool keychain
+# profile), scripts/notarize.sh notarizes and staples the image. It runs
+# before make release writes SHA256SUMS, since stapling changes the file.
+if [ -n "${INKS_NOTARY_PROFILE:-}" ]; then
+  sh scripts/notarize.sh "$OUT"
+fi
 echo "Disk image: $OUT"
