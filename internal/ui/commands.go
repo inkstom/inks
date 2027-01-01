@@ -428,6 +428,8 @@ func (a *App) registerCommands() {
 	reg("expand_folders", "View: Expand All Folders", func(map[string]any) { a.tree.expandAll() })
 	reg("install_cli", "Shell Command: Install 'inks' Command in PATH", func(map[string]any) { a.installCLI() })
 	reg("uninstall_cli", "Shell Command: Uninstall 'inks' Command from PATH", func(map[string]any) { a.uninstallCLI() })
+	reg("check_for_updates", "inks: Check for Updates…", func(map[string]any) { a.checkForUpdatesNow() })
+	reg("update_options", "", func(map[string]any) { a.updateOptions() })
 	reg("show_folders", "View: Show Folders", func(map[string]any) {
 		a.sideMode = "folders"
 		a.setSidebar(true)

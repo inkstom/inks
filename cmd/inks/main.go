@@ -42,6 +42,7 @@ func main() {
 		}
 	}
 	s := ui.NewShared()
+	s.Version = version
 	if os.Getenv("INKS_SELFTEST") != "" {
 		dir, _ := os.MkdirTemp("", "inks-selftest-")
 		s.Test = ui.SelfTest(dir)

@@ -14,6 +14,14 @@ A copy you build yourself (or a release from before notarization) is signed ad h
 xattr -dr com.apple.quarantine /Applications/inks.app
 ```
 
+### Updates
+
+inks checks GitHub for a newer release about 10 seconds after launch and then once a day. When there is one, the status bar says so (`inks 1.5.0 available`); click it to **Install and Relaunch**, read the **Release Notes**, or **Skip This Version**. **inks › Check for Updates…** (also in the Command Palette) checks right away.
+
+Installing downloads the disk image for your Mac to `~/Library/Caches/inks/Updates`, checks it against the release's `SHA256SUMS`, verifies the new app's code signature (and, once releases are signed with a Developer ID, that the signing team matches and Gatekeeper accepts it), then swaps it in place of the running `inks.app` in one step and reopens inks with your windows and unsaved changes. If inks can't write to the folder it's in, it opens the disk image in Finder for you to drag over instead. The `inks` command keeps working, since it links into the bundle.
+
+inks never installs an older version or a pre-release, and the check sends nothing but the request itself. `"update_check": false` in Settings turns the automatic checks off.
+
 ### The `inks` command
 
 Like VS Code's `code`, the `inks` command opens files and folders from a terminal. Install it with **Tools › Install 'inks' Command in PATH**. This links `/usr/local/bin/inks`, or `/opt/homebrew/bin/inks` when only that one is writable, and asks for an administrator password only if neither is. The **Shell Command** entries in the Command Palette install or uninstall it.
@@ -264,6 +272,7 @@ internal/pkgctl/      package index, install, upgrade
 internal/linediff/    line diffs for the git gutter
 internal/macmenu/     native macOS menu bar (Objective-C)
 internal/settings/    defaults and the user settings file
+internal/update/      update checks, download, checks and in-place install
 ```
 
 ## Testing
@@ -288,15 +297,17 @@ Releases are published on [GitHub](https://github.com/inkstom/inks/releases) fro
    git tag -a v1.0.1 -m "inks 1.0.1" && git push origin v1.0.1
    ```
 
-3. Test, build, sign and notarize the disk image (one-time setup below), then publish it with the version's changelog section as the release notes:
+3. Test, build, sign and notarize the disk image (one-time setup below) and write `dist/SHA256SUMS`, then publish both with the version's changelog section as the release notes:
 
    ```bash
    export INKS_SIGN_IDENTITY="Developer ID Application: THOMAS MICHAEL INKS (NZB75PW5GN)"
    export INKS_NOTARY_PROFILE=inks-notary
    make release
    awk '/^## 1.0.1 /{f=1;next} /^## /{f=0} f' CHANGELOG.md > dist/notes.md
-   gh release create v1.0.1 --verify-tag --title "inks 1.0.1" --notes-file dist/notes.md dist/inks_1.0.1_arm64.dmg
+   gh release create v1.0.1 --verify-tag --title "inks 1.0.1" --notes-file dist/notes.md dist/inks_1.0.1_arm64.dmg dist/SHA256SUMS
    ```
+
+   Always attach `SHA256SUMS`: inks installs updates only from a release that has it, and only an image that matches it. Publish it as a normal release, not a pre-release, or inks won't offer it.
 
 ### Signing and notarization
 
@@ -334,6 +345,8 @@ One-time setup:
    ```
 
    Then release with `INKS_SIGN_KEYCHAIN=$KC INKS_SIGN_KEYCHAIN_PASSWORD=… INKS_NOTARY_KEYCHAIN=$KC`. If `find-identity` calls the certificate untrusted, install Apple's *Developer ID - G2* intermediate certificate from apple.com/certificateauthority.
+
+Once a release is signed with a Developer ID, inks copies signed that way only accept updates signed by the same team.
 
 ## Continuous integration
 

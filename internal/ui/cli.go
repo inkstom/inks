@@ -184,9 +184,8 @@ func (a *App) replaceEmptyTab() {
 // ---------------------------------------------------------------------------
 // Installing the command: a link on the PATH to the launcher in the bundle.
 
-// cliTarget is the launcher inside the running app bundle ("" when inks
-// isn't running from a bundle).
-func cliTarget() string {
+// appBundle is the running inks.app ("" when inks isn't running from one).
+func appBundle() string {
 	exe, err := os.Executable()
 	if err != nil {
 		return ""
@@ -198,7 +197,17 @@ func cliTarget() string {
 	if i < 0 {
 		return ""
 	}
-	p := filepath.Join(exe[:i+len(".app")], "Contents", "Resources", "bin", "inks")
+	return exe[:i+len(".app")]
+}
+
+// cliTarget is the launcher inside the running app bundle ("" when inks
+// isn't running from a bundle).
+func cliTarget() string {
+	app := appBundle()
+	if app == "" {
+		return ""
+	}
+	p := filepath.Join(app, "Contents", "Resources", "bin", "inks")
 	if _, err := os.Stat(p); err != nil {
 		return ""
 	}

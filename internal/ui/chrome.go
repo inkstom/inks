@@ -721,6 +721,9 @@ func (a *App) layoutStatus(gtx layout.Context) layout.Dimensions {
 	if br := a.gitBranchFor(d); br != "" {
 		right = append([]struct{ text, cmd string }{{"⎇ " + br, ""}}, right...)
 	}
+	if text, cmd := a.updateItem(); text != "" {
+		right = append([]struct{ text, cmd string }{{text, cmd}}, right...)
+	}
 	x := w - gtx.Dp(10)
 	for i := len(right) - 1; i >= 0; i-- {
 		tw := a.fonts.Width(right[i].text, a.fonts.UI, px)
