@@ -122,6 +122,8 @@ var DefaultBindings = []Binding{
 	b("ctrl+`", "show_panel", "panel", "console", "toggle", true),
 	b("ctrl+space", "auto_complete"),
 	b("shift+f4", "prev_result"),
+	b("alt+f5", "git_next_change"),
+	b("alt+shift+f5", "git_prev_change"),
 	b("super+k, super+e", "show_folders"),
 	b("super+d", "find_under_expand"),
 	b("super+k, super+d", "find_under_expand_skip"),

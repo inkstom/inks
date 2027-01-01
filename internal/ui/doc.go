@@ -81,6 +81,7 @@ type Doc struct {
 	gitDiffing  bool
 	gitMarks    []linediff.Mark
 	gitMarksVer int
+	gx          docGit // blame, hunks and diff view (gitextra.go)
 
 	// Input method state.
 	caretPx      image.Point

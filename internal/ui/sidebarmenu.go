@@ -78,6 +78,13 @@ func (a *App) treeMenu(r *treeRow) {
 			}},
 			menuEntry{label: "Open in Default App", fn: func() { go platform.Open(p) }},
 			menuSep)
+		if s := a.git.statusOf(p); s == 'M' || s == 'A' || s == '?' {
+			m = append(m, menuEntry{label: "Open Changes", cmd: "git_open_changes", fn: func() {
+				if d := a.openPath(p); d != nil {
+					a.openChanges(d)
+				}
+			}}, menuSep)
+		}
 	}
 	if dir != "" {
 		m = append(m,
