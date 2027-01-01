@@ -186,6 +186,23 @@ The buttons beside FOLDERS also expand and collapse every folder. They're also *
 
 The first time inks opens a terminal, macOS asks to let it control iTerm2 or Terminal.
 
+## Markdown and Obsidian vaults
+
+Markdown files get a toolbar with **Source | Reading** (⌥⌘V) and formatting buttons. **Markdown: Open Preview to the Side** (⌘K ⌘P, or View › Markdown Preview to the Side) shows the file rendered in the next column instead. The preview catches up a moment after you stop typing and scrolls along with the editor.
+
+inks reads an [Obsidian](https://obsidian.md) vault the way Obsidian does. The vault is the nearest folder above the note that has an `.obsidian` folder in it, or else the workspace folder.
+
+- **Wikilinks:** `[[Note]]`, `[[Note|shown text]]`, `[[Note#Heading]]`, `[[Note#^block]]` and embeds `![[Note]]` / `![[image.png]]`. Names match case-insensitively, `.md` is optional, and a name or partial path matches anywhere in the vault. When two notes have the same name, inks picks an exact vault path, then the one in the linking note's folder, then the shortest path. Attachments match by file name anywhere in the vault.
+- Links are underlined in the editor. A link to a note that doesn't exist gets a dashed underline.
+- **⌘-click or F12** on a link opens the note, at the heading or block if the link names one. This works on relative `[text](other.md)` links too. Following a link to a missing note offers to create it where Obsidian would put it (your "Default location for new notes" in `.obsidian/app.json`, otherwise beside the current note).
+- **Completion:** type `[[` for a fuzzy list of note names and their frontmatter `aliases:`. Choosing an alias writes `[[Note|alias]]`. After `[[Note#`, the list shows that note's headings.
+- **Backlinks:** a section at the foot of the side bar lists the notes that link to the current one, each with the line holding the link. Click one to open it at the link.
+- **Renaming a note** (side bar › Rename…, or **Markdown: Rename Note…**) offers to update every wikilink and relative Markdown link to it, and says how many links in how many notes will change. In open notes the changes are edits you can undo. Other notes are rewritten on disk, atomically. Links keep their form: a bare name stays a bare name unless the new name is taken, and headings, aliases and `.md` are kept.
+- **Reading view and preview:** wikilinks are clickable and missing ones are dimmed. Image embeds show inline, and note embeds show as a quoted block (one level deep, or just the embedded heading's section).
+- The index of titles, aliases, headings and links is built in the background and kept current from the disk. It handles several thousand notes without stalling the editor.
+
+`"wikilinks": false` turns all of this off. None of it applies to files that aren't Markdown.
+
 ## Git
 
 In a git repository, the gutter marks lines added, changed or deleted since the last commit. The side bar colors files by status (M, A, U, D), and the status bar shows the branch (or `detached <commit>`).
@@ -308,6 +325,7 @@ internal/editor/      selections, motions and editing commands
 internal/buffer/      text storage, edits and undo
 internal/search/      literal, regex and structural matching
 internal/texttools/   block sorting, alignment, line tools
+internal/vault/       Obsidian vault index: wikilinks, aliases, headings, backlinks, rename
 internal/syntax/      language detection and highlighting (chroma)
 internal/theme/       color schemes, including package schemes
 internal/plugins/     the embedded Python plugin host and inks modules
@@ -328,6 +346,7 @@ Useful environment variables:
 - `INKS_USER_DATA=<dir>` uses another profile folder.
 - `INKS_NO_SESSION=1` starts without restoring or saving the session.
 - `INKS_SNAPSHOT=<prefix>` makes `make selftest` also save PNG renders of a few screens.
+- `INKS_VAULT=<dir> go test ./internal/vault -run RealVault -v` times indexing a real vault and renames its most linked-to note in a temporary copy. The vault itself is only read.
 
 ## Releasing
 

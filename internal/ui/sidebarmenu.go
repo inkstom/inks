@@ -374,6 +374,9 @@ func (a *App) promptRename(old string) {
 			a.setStatus(name+" already exists", 0)
 			return
 		}
+		if a.renameWithLinks(old, p) {
+			return
+		}
 		if err := os.Rename(old, p); err != nil {
 			a.setStatus(err.Error(), 0)
 			return

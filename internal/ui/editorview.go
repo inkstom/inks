@@ -200,6 +200,7 @@ func (a *App) layoutEditor(gtx layout.Context, d *Doc) layout.Dimensions {
 	if len(vis) > 0 {
 		firstLine, lastLine = vis[0].line, vis[len(vis)-1].line
 	}
+	d.topLine = firstLine
 
 	// Text area (clipped, scrolled horizontally).
 	textClip := clip.Rect{Min: image.Pt(g.gutterW, 0), Max: image.Pt(g.textRight(), size.Y)}.Push(gtx.Ops)
@@ -280,6 +281,7 @@ func (a *App) layoutEditor(gtx layout.Context, d *Doc) layout.Dimensions {
 		})
 	}
 	a.drawRegions(gtx, d, rangeOnRows)
+	a.drawLinks(gtx, d, firstLine, lastLine, rangeOnRows)
 	// Find highlights.
 	if a.find.visible {
 		for _, fr := range a.find.visibleMatches(d, firstLine, lastLine) {
@@ -604,6 +606,10 @@ func (a *App) editorPointer(gtx layout.Context, d *Doc, g editorGeom) {
 			d.blink = now
 			switch {
 			case d.clickFold(e.Position), a.gitClick(gtx, d, g, e.Position):
+				d.clicks = 0
+				continue
+			case e.Modifiers.Contain(key.ModCommand) && a.followLinkAt(d, p):
+				// ⌘-click on a wikilink opens it (wikilinks.go).
 				d.clicks = 0
 				continue
 			case e.Modifiers.Contain(key.ModCommand):

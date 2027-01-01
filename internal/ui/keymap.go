@@ -192,6 +192,7 @@ var DefaultBindings = []Binding{
 	b("ctrl+shift+3", "move_to_group", "group", 2.0),
 	b("ctrl+shift+4", "move_to_group", "group", 3.0),
 	b("super+alt+v", "toggle_markdown_preview"),
+	b("super+k, super+p", "markdown_preview_to_side"),
 	b("escape", "escape"),
 }
 

@@ -76,6 +76,11 @@ const DefaultText = `// inks default settings. Put your changes in the User sett
 	"highlight_case_insensitive_matches": true,
 	// File-type icons in the side bar and Search results.
 	"sidebar_icons": true,
+	// Obsidian-style Markdown: [[wikilinks]] (⌘-click or F12 to follow),
+	// completion after [[, backlinks in the side bar, link updates when a
+	// note is renamed, embeds in the Reading view. The vault is the nearest
+	// folder with .obsidian/ in it, else the workspace folder.
+	"wikilinks": true,
 	// Right-click › Open Terminal / Claude Code / Codex Here: the terminal
 	// ("iTerm", "Terminal", or "" for iTerm2 when installed) and commands.
 	// Each opens a new window; terminal_new_tab uses a tab in iTerm2's front

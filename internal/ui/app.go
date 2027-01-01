@@ -124,6 +124,8 @@ type App struct {
 	statusTags    [4]statusTag
 	sidebarScroll struct{ _ int }
 	sidebarBg     struct{ _ int }
+
+	bl backlinksState // side bar backlinks (backlinks.go)
 }
 
 type editorTagT struct{}
@@ -310,6 +312,7 @@ func (a *App) checkpointLoop() {
 			if a.tree.checkStale() {
 				a.fileCache = nil // Goto Anything lists files afresh too
 			}
+			a.refreshVaults()
 			if n%4 == 1 {
 				a.refreshGit()
 			}
@@ -460,6 +463,9 @@ func (a *App) layoutEditorArea(gtx layout.Context) layout.Dimensions {
 	if d == nil {
 		a.layoutNoTabs(gtx)
 		return layout.Dimensions{Size: gtx.Constraints.Max}
+	}
+	if d.pv != nil {
+		return a.layoutPreview(gtx, d)
 	}
 	if !isMarkdown(d) || a.distractionFree {
 		if d.reading {
@@ -925,6 +931,9 @@ func (a *App) sessionState() session {
 	}
 	for _, x := range docs {
 		d := x.d
+		if d.pv != nil {
+			continue // side previews aren't restored
+		}
 		h := d.M.MainSel().Head
 		sd := sessionDoc{Path: d.Path, Name: d.Name, Lang: d.Lang, Line: h.Line, Col: h.Col, ScrollY: d.scrollY, Group: x.g}
 		if d.Dirty() || d.Path == "" {

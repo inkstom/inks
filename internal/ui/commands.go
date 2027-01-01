@@ -583,6 +583,12 @@ func (a *App) registerCommands() {
 			a.setStatus("Reading view is for Markdown files", 0)
 		}
 	})
+	reg("markdown_preview_to_side", "Markdown: Open Preview to the Side", func(map[string]any) { a.openPreviewToSide() })
+	reg("rename_note", "Markdown: Rename Note…", func(map[string]any) {
+		if d := srcDoc(a.doc()); d != nil && d.Path != "" {
+			a.promptRename(d.Path)
+		}
+	})
 	md := func(name, caption string, fn func(d *Doc)) {
 		text(name, "Markdown: "+caption, func(d *Doc, _ map[string]any) {
 			if !d.reading {
