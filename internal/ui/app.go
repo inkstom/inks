@@ -37,6 +37,7 @@ type App struct {
 	win     *app.Window
 	view    uintptr // the NSView, once the window exists
 	closing bool    // closing on purpose (unsaved changes were handled)
+	drawn   bool    // the window has shown a frame
 	title   string
 	done    chan struct{}
 	// atMouse places the new window under the pointer (a torn-off tab).
@@ -290,6 +291,12 @@ func (a *App) Run() {
 			gtx := app.NewContext(&a.ops, e)
 			a.mu.Lock()
 			a.frame(gtx)
+			if !a.drawn {
+				a.drawn = true
+				if a.closing {
+					a.perform(system.ActionClose) // asked for before it was shown
+				}
+			}
 			a.mu.Unlock()
 			e.Frame(gtx.Ops)
 		}
