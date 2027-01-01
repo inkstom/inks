@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.1 — 2027-01-01
+
+- Dependency updates: syntax highlighting moves to Chroma v3, plus newer regexp2, golang.org/x/image, x/sys and x/text.
+
 ## 1.4.0 — 2026-12-16
 
 - **Markdown Reading view:** Markdown files get a toolbar under the tabs. **Source | Reading** switches to the file rendered and read-only: headings, emphasis, inline code and code blocks, links, lists and task lists, quotes, rules and tables. Links open in the browser, or in inks for local files. Also ⌥⌘V, **View › Markdown Reading View** and the tab's right-click menu.
