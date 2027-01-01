@@ -715,6 +715,7 @@ func (a *App) registerCommands() {
 	prompt("filter_through_command", "Text: Filter Through Command… (awk, sed, sort, jq…)", "Filter through command:", "sort | uniq -c | sort -rn", func(t, cmd string) (string, error) {
 		return a.filterThrough(cmd, t)
 	})
+	a.registerFormatCommands(reg)
 }
 
 func titleCase(s string) string {

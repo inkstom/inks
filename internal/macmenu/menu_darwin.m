@@ -46,6 +46,7 @@ static NSMenu *buildMenu(NSString *title, NSArray *items) {
 			mi.tag = [it[@"id"] integerValue];
 		}
 		mi.enabled = ![it[@"disabled"] boolValue];
+		mi.state = [it[@"checked"] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
 		NSArray *sub = it[@"sub"];
 		NSString *role = it[@"role"];
 		if (sub || role) {
@@ -122,6 +123,9 @@ static void dumpMenu(NSMutableString *out, NSMenu *menu, int depth) {
 		}
 		if (!mi.enabled) {
 			[out appendString:@" (disabled)"];
+		}
+		if (mi.state == NSControlStateValueOn) {
+			[out appendString:@" (checked)"];
 		}
 		[out appendString:@"\n"];
 		if (mi.submenu) {

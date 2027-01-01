@@ -70,6 +70,10 @@ type Doc struct {
 	centerAlways bool         // the next reveal centers the caret
 	foldMarks    []foldMark
 
+	fmtOff   bool // Format on Save turned off for this file, this session
+	fmtSkip  bool // this save is Save Without Formatting
+	fmtClean int8 // 1: formatter-clean as opened, -1: not, 0: unchecked, 2: checking
+
 	rows         *rowLayout
 	wrapOverride *bool
 	mini         *minimapCache
@@ -328,21 +332,26 @@ func diffEdit(b *buffer.Buffer, cur, next string) (buffer.Edit, bool) {
 	if cur == next {
 		return buffer.Edit{}, false
 	}
-	p := 0
+	p, s := commonAffix(cur, next)
+	return buffer.Edit{Start: b.PosAt(p), End: b.PosAt(len(cur) - s), Text: next[p : len(next)-s]}, true
+}
+
+// commonAffix returns the byte lengths of the common prefix and suffix of
+// cur and next, on rune boundaries and not overlapping.
+func commonAffix(cur, next string) (p, s int) {
 	for p < len(cur) && p < len(next) && cur[p] == next[p] {
 		p++
 	}
 	for p > 0 && p < len(cur) && !utf8.RuneStart(cur[p]) {
 		p--
 	}
-	s := 0
 	for s < len(cur)-p && s < len(next)-p && cur[len(cur)-1-s] == next[len(next)-1-s] {
 		s++
 	}
 	for s > 0 && !utf8.RuneStart(cur[len(cur)-s]) {
 		s--
 	}
-	return buffer.Edit{Start: b.PosAt(p), End: b.PosAt(len(cur) - s), Text: next[p : len(next)-s]}, true
+	return p, s
 }
 
 // setInvalidate points background redraws (highlighting) at the window now

@@ -718,6 +718,9 @@ func (a *App) layoutStatus(gtx layout.Context) layout.Dimensions {
 		indent = fmt.Sprintf("Spaces: %d", m.TabSize)
 	}
 	right := []struct{ text, cmd string }{{indent, "pick_indentation"}, {d.Lang, "pick_syntax"}}
+	if fs := a.formatStatus(d); fs != "" {
+		right = append([]struct{ text, cmd string }{{fs, "toggle_format_on_save_file"}}, right...)
+	}
 	if br := a.gitBranchFor(d); br != "" {
 		right = append([]struct{ text, cmd string }{{"⎇ " + br, ""}}, right...)
 	}

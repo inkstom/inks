@@ -26,6 +26,7 @@ type Item struct {
 	Role     string `json:"role,omitempty"` // "services", "window" (submenus Cocoa manages)
 	Sep      bool   `json:"sep,omitempty"`
 	Disabled bool   `json:"disabled,omitempty"`
+	Checked  bool   `json:"checked,omitempty"`
 	Sub      []Item `json:"sub,omitempty"`
 }
 
