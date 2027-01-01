@@ -339,7 +339,7 @@ internal/update/      update checks, download, checks and in-place install
 
 ## Testing
 
-`make test` runs `go vet` and the unit tests. `make selftest` opens a window and drives the real app through 57 scripted checks: editing, search and replace, the menu bar, git, builds, layouts, folding, macros, plugins and more. It uses a throwaway profile and exits non-zero on failure.
+`make test` runs `go vet` and the unit tests. `make selftest` opens a window and drives the real app through 89 scripted checks: editing, search and replace, the menu bar, git, builds, layouts, folding, macros, plugins and more. It uses a throwaway profile and exits non-zero on failure. On a Mac at the lock screen, where no window can draw, `INKS_SELFTEST_OFFSCREEN=1 go test -run TestSelfTestOffscreen ./internal/ui` runs the same steps off-screen; the checks for extra windows and the menu bar fail there.
 
 Useful environment variables:
 
