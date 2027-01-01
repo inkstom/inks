@@ -41,6 +41,7 @@ func TestLSPFormatOnSaveGate(t *testing.T) {
 	a := newApp(s, new(app.Window))
 	s.windows = append(s.windows, a)
 	d := a.openPath(p)
+	d.fmtClean = 1 // known clean, for format_on_save_only_if_clean
 	get := func() (any, bool) {
 		res, ok, _ := s.py.lspAPI(a, d, "settings_get", map[string]any{"target": "view", "ident": float64(d.ID), "key": "lsp_format_on_save"})
 		return res, ok
