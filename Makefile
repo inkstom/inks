@@ -6,14 +6,19 @@
 #   make selftest   end-to-end checks in a real window
 #   make app        build/inks.app
 #   make dmg        dist/inks_<version>_<arch>.dmg
-#   make release    test, then app and dmg
+#   make notarize   dmg, then notarize and staple it
+#   make release    test, then app and dmg (notarized when
+#                   INKS_NOTARY_PROFILE is set)
+#
+# Signing: INKS_SIGN_IDENTITY, INKS_SIGN_KEYCHAIN(_PASSWORD) (scripts/sign.sh);
+# notarizing: INKS_NOTARY_PROFILE, INKS_NOTARY_KEYCHAIN (scripts/notarize.sh).
 #   make clean      remove build output
 
 VERSION := $(shell cat VERSION)
 LDFLAGS := -s -w -X main.version=$(VERSION) -extldflags=-Wl,-no_warn_duplicate_libraries
 GOFLAGS := -trimpath
 
-.PHONY: build run test selftest app dmg release clean
+.PHONY: build run test selftest app dmg notarize release clean
 
 build:
 	go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o build/inks ./cmd/inks
@@ -36,7 +41,13 @@ app:
 dmg: app
 	sh scripts/make-dmg.sh
 
+notarize: dmg
+	sh scripts/notarize.sh
+
+# Stapling changes the image, so anything that hashes dist/ comes after this.
 release: test dmg
+	@if [ -n "$$INKS_NOTARY_PROFILE" ]; then sh scripts/notarize.sh; \
+	else echo "INKS_NOTARY_PROFILE not set: dist/ is not notarized"; fi
 
 clean:
 	rm -rf build dist
