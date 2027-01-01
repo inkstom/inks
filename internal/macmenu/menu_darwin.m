@@ -46,6 +46,7 @@ static NSMenu *buildMenu(NSString *title, NSArray *items) {
 			mi.tag = [it[@"id"] integerValue];
 		}
 		mi.enabled = ![it[@"disabled"] boolValue];
+		mi.state = [it[@"checked"] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
 		NSArray *sub = it[@"sub"];
 		NSString *role = it[@"role"];
 		if (sub || role) {
@@ -123,6 +124,9 @@ static void dumpMenu(NSMutableString *out, NSMenu *menu, int depth) {
 		if (!mi.enabled) {
 			[out appendString:@" (disabled)"];
 		}
+		if (mi.state == NSControlStateValueOn) {
+			[out appendString:@" (checked)"];
+		}
 		[out appendString:@"\n"];
 		if (mi.submenu) {
 			dumpMenu(out, mi.submenu, depth + 1);
@@ -140,6 +144,18 @@ char *inks_dump_menu(void) {
 	return res;
 }
 
+// The window showing a Gio view, or nil once it's gone. Blocks queued for
+// the main thread look the view up instead of retaining it, since a window
+// closed right away has freed its view by the time they run.
+static NSWindow *windowForView(uintptr_t viewRef) {
+	for (NSWindow *w in NSApp.windows) {
+		if ((uintptr_t)(__bridge void *)w.contentView == viewRef) {
+			return w;
+		}
+	}
+	return nil;
+}
+
 // Place a window so its title bar sits under the pointer (a torn-off tab).
 // The pointer is read now, on the calling thread; CoreGraphics is safe here.
 void inks_place_window_at_mouse(uintptr_t viewRef) {
@@ -147,8 +163,7 @@ void inks_place_window_at_mouse(uintptr_t viewRef) {
 	CGPoint p = CGEventGetLocation(ev); // top-left origin, global
 	CFRelease(ev);
 	dispatch_async(dispatch_get_main_queue(), ^{
-		NSView *view = (__bridge NSView *)(void *)viewRef;
-		NSWindow *w = view.window;
+		NSWindow *w = windowForView(viewRef);
 		if (w == nil) {
 			return;
 		}
@@ -246,8 +261,7 @@ void inks_disable_window_tabbing(void) {
 
 void inks_window_setup(uintptr_t viewRef, int debug) {
 	dispatch_async(dispatch_get_main_queue(), ^{
-		NSView *view = (__bridge NSView *)(void *)viewRef;
-		NSWindow *w = view.window;
+		NSWindow *w = windowForView(viewRef);
 		if (w == nil) {
 			return;
 		}

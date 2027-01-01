@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -30,6 +31,9 @@ func newGitInfo() *gitInfo {
 
 func git(dir string, args ...string) (string, error) {
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	// Background reads: git status would otherwise take index.lock now and
+	// then, and a Stage or Revert running at that moment fails.
+	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
 	out, err := cmd.Output()
 	return string(out), err
 }
@@ -51,6 +55,34 @@ func (g *gitInfo) root(dir string) string {
 	g.roots[dir] = r
 	g.mu.Unlock()
 	return r
+}
+
+// cachedRoot is root without running git ("" when unknown or not a repo).
+func (g *gitInfo) cachedRoot(dir string) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.roots[dir]
+}
+
+// repoPath returns the repository root holding path and the slash-separated
+// path inside it ("", "" outside a repository). Runs git on a cache miss.
+func (g *gitInfo) repoPath(path string) (root, rel string) {
+	root = g.root(filepath.Dir(path))
+	if root == "" {
+		return "", ""
+	}
+	real := path
+	if r, err := filepath.EvalSymlinks(path); err == nil {
+		real = r
+	}
+	rootReal := root
+	if r, err := filepath.EvalSymlinks(root); err == nil {
+		rootReal = r
+	}
+	if r, err := filepath.Rel(rootReal, real); err == nil && !strings.HasPrefix(r, "..") {
+		return root, filepath.ToSlash(r)
+	}
+	return "", ""
 }
 
 // refreshGit updates status, branches and HEADs for the open folders and
@@ -90,6 +122,9 @@ func (a *App) refreshGit() {
 			}
 			if out, err := git(r, "rev-parse", "HEAD"); err == nil {
 				head[r] = strings.TrimSpace(out)
+				if branch[r] == "HEAD" && len(head[r]) >= 7 {
+					branch[r] = "detached " + head[r][:7]
+				}
 			}
 		}
 		a.Do(func() {
@@ -171,22 +206,11 @@ func (a *App) loadGitBase(d *Doc) {
 	go func() {
 		var base []string
 		tracked := false
-		dir := filepath.Dir(path)
-		if root := a.git.root(dir); root != "" {
-			real := path
-			if r, err := filepath.EvalSymlinks(path); err == nil {
-				real = r
-			}
-			rootReal := root
-			if r, err := filepath.EvalSymlinks(root); err == nil {
-				rootReal = r
-			}
-			if rel, err := filepath.Rel(rootReal, real); err == nil && !strings.HasPrefix(rel, "..") {
-				if out, err := git(root, "show", "HEAD:"+filepath.ToSlash(rel)); err == nil {
-					text, _ := normalizeDiskText(out)
-					base = strings.Split(text, "\n")
-					tracked = true
-				}
+		if root, rel := a.git.repoPath(path); root != "" {
+			if out, err := git(root, "show", "HEAD:"+rel); err == nil {
+				text, _ := normalizeDiskText(out)
+				base = strings.Split(text, "\n")
+				tracked = true
 			}
 		}
 		a.Do(func() {
@@ -196,6 +220,10 @@ func (a *App) loadGitBase(d *Doc) {
 			d.gitBase = base
 			d.gitMarksVer = -1
 			a.updateGitMarks(d)
+			if d.gx.changesPending {
+				d.gx.changesPending = false
+				a.openChanges(d)
+			}
 		})
 	}()
 }
@@ -214,10 +242,12 @@ func (a *App) updateGitMarks(d *Doc) {
 	}
 	base := d.gitBase
 	go func() {
-		marks := linediff.Marks(base, cur)
+		hunks := linediff.Hunks(linediff.Diff(base, cur, 4000))
+		marks := linediff.MarksFor(hunks, len(cur))
 		a.Do(func() {
 			d.gitDiffing = false
 			d.gitMarks = marks
+			d.gx.hunks = hunks
 			d.gitMarksVer = ver
 		})
 	}()
@@ -234,11 +264,8 @@ func (a *App) gitBranchFor(d *Doc) string {
 	default:
 		return ""
 	}
-	a.git.mu.Lock()
-	r, ok := a.git.roots[dir]
-	a.git.mu.Unlock()
-	if !ok || r == "" {
-		return ""
+	if r := a.git.cachedRoot(dir); r != "" {
+		return a.git.branch[r]
 	}
-	return a.git.branch[r]
+	return ""
 }

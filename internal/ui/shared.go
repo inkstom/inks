@@ -18,6 +18,7 @@ import (
 	"inks/internal/macmenu"
 	"inks/internal/pkgctl"
 	"inks/internal/settings"
+	"inks/internal/update"
 )
 
 // Shared is what all inks windows have in common: settings, key bindings,
@@ -67,6 +68,11 @@ type Shared struct {
 
 	// Test is handed to the first window (INKS_SELFTEST).
 	Test *TestHooks
+
+	// Version is the running inks version ("dev" for a plain go build).
+	Version    string
+	newRelease *update.Release // a newer release to offer (see update.go)
+	updateBusy string          // download or install progress
 
 	// Work queued from other goroutines (see Shared.Do).
 	taskMu sync.Mutex
@@ -124,6 +130,9 @@ func (s *Shared) Start(open []string) *App {
 	}
 	go s.loop()
 	go s.listenCLI()
+	if s.Version != "dev" && first.Test == nil { // no network in the selftest
+		go s.updateLoop()
+	}
 	first.checkTools()
 	return first
 }
@@ -194,6 +203,7 @@ func (s *Shared) findOpen(path string) (*App, *Doc) {
 
 // windowClosed forgets a window once it is gone.
 func (s *Shared) windowClosed(a *App) {
+	s.py.windowEvent("on_pre_close_window", a)
 	for i, w := range s.windows {
 		if w == a {
 			s.windows = append(s.windows[:i], s.windows[i+1:]...)

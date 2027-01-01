@@ -41,6 +41,7 @@ var DefaultBindings = []Binding{
 	b("super+s", "save"),
 	b("super+shift+s", "prompt_save_as"),
 	b("super+alt+s", "save_all"),
+	b("super+k, super+shift+s", "save_without_formatting"),
 	b("super+w", "close"),
 	b("super+q", "quit"),
 	b("super+k, super+w", "close_all"),
@@ -122,6 +123,8 @@ var DefaultBindings = []Binding{
 	b("ctrl+`", "show_panel", "panel", "console", "toggle", true),
 	b("ctrl+space", "auto_complete"),
 	b("shift+f4", "prev_result"),
+	b("alt+f5", "git_next_change"),
+	b("alt+shift+f5", "git_prev_change"),
 	b("super+k, super+e", "show_folders"),
 	b("super+d", "find_under_expand"),
 	b("super+k, super+d", "find_under_expand_skip"),
@@ -189,6 +192,7 @@ var DefaultBindings = []Binding{
 	b("ctrl+shift+3", "move_to_group", "group", 2.0),
 	b("ctrl+shift+4", "move_to_group", "group", 3.0),
 	b("super+alt+v", "toggle_markdown_preview"),
+	b("super+k, super+p", "markdown_preview_to_side"),
 	b("escape", "escape"),
 }
 

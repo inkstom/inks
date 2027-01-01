@@ -1,6 +1,6 @@
 #!/bin/sh
 # Wrap build/inks.app in a compressed disk image with an Applications
-# shortcut: dist/inks_<version>_<arch>.dmg.
+# shortcut, signed like the app: dist/inks_<version>_<arch>.dmg.
 set -e
 cd "$(dirname "$0")/.."
 APP=build/inks.app
@@ -13,4 +13,5 @@ cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 hdiutil create -quiet -volname inks -srcfolder "$STAGE" -ov -format UDZO "$OUT"
 rm -rf "$STAGE"
+sh scripts/sign.sh "$OUT"
 echo "Disk image: $OUT"

@@ -501,6 +501,7 @@ func (a *App) layoutSidebar(gtx layout.Context) layout.Dimensions {
 		}
 		return layout.Dimensions{Size: image.Pt(w, h)}
 	}
+	h -= a.layoutBacklinks(gtx, w, h)
 	t := a.tree
 	rows := t.rows()
 	if len(t.rowTags) < len(rows) {
@@ -718,8 +719,14 @@ func (a *App) layoutStatus(gtx layout.Context) layout.Dimensions {
 		indent = fmt.Sprintf("Spaces: %d", m.TabSize)
 	}
 	right := []struct{ text, cmd string }{{indent, "pick_indentation"}, {d.Lang, "pick_syntax"}}
+	if fs := a.formatStatus(d); fs != "" {
+		right = append([]struct{ text, cmd string }{{fs, "toggle_format_on_save_file"}}, right...)
+	}
 	if br := a.gitBranchFor(d); br != "" {
 		right = append([]struct{ text, cmd string }{{"⎇ " + br, ""}}, right...)
+	}
+	if text, cmd := a.updateItem(); text != "" {
+		right = append([]struct{ text, cmd string }{{text, cmd}}, right...)
 	}
 	x := w - gtx.Dp(10)
 	for i := len(right) - 1; i >= 0; i-- {

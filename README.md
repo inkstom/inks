@@ -6,11 +6,21 @@ A fast, keyboard-driven text editor for code and prose. inks is a native macOS a
 
 Download `inks_<version>_arm64.dmg` from the [releases](https://github.com/inkstom/inks/releases), open it and drag **inks** to Applications.
 
-inks is signed ad hoc, not by an Apple developer account, so the first launch is blocked. Right-click inks in Applications and choose **Open**, or allow it in **System Settings › Privacy & Security**. To skip the check for a copy you built or trust:
+Releases are signed with a Developer ID and notarized by Apple, so inks opens like any other app. It runs on macOS 13 or later.
+
+A copy you build yourself (or a release from before notarization) is signed ad hoc, so its first launch is blocked. Right-click inks in Applications and choose **Open**, or allow it in **System Settings › Privacy & Security**. To skip the check for a copy you built or trust:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/inks.app
 ```
+
+### Updates
+
+inks checks GitHub for a newer release about 10 seconds after launch and then once a day. When there is one, the status bar says so (`inks 1.5.0 available`); click it to **Install and Relaunch**, read the **Release Notes**, or **Skip This Version**. **inks › Check for Updates…** (also in the Command Palette) checks right away.
+
+Installing downloads the disk image for your Mac to `~/Library/Caches/inks/Updates`, checks it against the release's `SHA256SUMS`, verifies the new app's code signature (and, once releases are signed with a Developer ID, that the signing team matches and Gatekeeper accepts it), then swaps it in place of the running `inks.app` in one step and reopens inks with your windows and unsaved changes. If inks can't write to the folder it's in, it opens the disk image in Finder for you to drag over instead. The `inks` command keeps working, since it links into the bundle.
+
+inks never installs an older version or a pre-release, and the check sends nothing but the request itself. `"update_check": false` in Settings turns the automatic checks off.
 
 ### The `inks` command
 
@@ -35,7 +45,7 @@ inks starts if it isn't running. A file that doesn't exist yet opens as a new ta
 
 ## Build from source
 
-Requires macOS 12 or later, Go 1.27+, and the Xcode Command Line Tools (`xcode-select --install`). Python 3 is only needed for plugins.
+Requires macOS 13 or later, Go 1.27+, and the Xcode Command Line Tools (`xcode-select --install`). Python 3 is only needed for plugins.
 
 ```bash
 make            # build/inks
@@ -45,6 +55,8 @@ make selftest   # end-to-end checks in a real window
 make app        # build/inks.app
 make dmg        # dist/inks_<version>_<arch>.dmg
 ```
+
+`make app` signs ad hoc with the hardened runtime, the same way releases are signed; see [Releasing](#releasing) to sign with a Developer ID.
 
 ## Essentials
 
@@ -174,9 +186,32 @@ The buttons beside FOLDERS also expand and collapse every folder. They're also *
 
 The first time inks opens a terminal, macOS asks to let it control iTerm2 or Terminal.
 
+## Markdown and Obsidian vaults
+
+Markdown files get a toolbar with **Source | Reading** (⌥⌘V) and formatting buttons. **Markdown: Open Preview to the Side** (⌘K ⌘P, or View › Markdown Preview to the Side) shows the file rendered in the next column instead. The preview catches up a moment after you stop typing and scrolls along with the editor.
+
+inks reads an [Obsidian](https://obsidian.md) vault the way Obsidian does. The vault is the nearest folder above the note that has an `.obsidian` folder in it, or else the workspace folder.
+
+- **Wikilinks:** `[[Note]]`, `[[Note|shown text]]`, `[[Note#Heading]]`, `[[Note#^block]]` and embeds `![[Note]]` / `![[image.png]]`. Names match case-insensitively, `.md` is optional, and a name or partial path matches anywhere in the vault. When two notes have the same name, inks picks an exact vault path, then the one in the linking note's folder, then the shortest path. Attachments match by file name anywhere in the vault.
+- Links are underlined in the editor. A link to a note that doesn't exist gets a dashed underline.
+- **⌘-click or F12** on a link opens the note, at the heading or block if the link names one. This works on relative `[text](other.md)` links too. Following a link to a missing note offers to create it where Obsidian would put it (your "Default location for new notes" in `.obsidian/app.json`, otherwise beside the current note).
+- **Completion:** type `[[` for a fuzzy list of note names and their frontmatter `aliases:`. Choosing an alias writes `[[Note|alias]]`. After `[[Note#`, the list shows that note's headings.
+- **Backlinks:** a section at the foot of the side bar lists the notes that link to the current one, each with the line holding the link. Click one to open it at the link.
+- **Renaming a note** (side bar › Rename…, or **Markdown: Rename Note…**) offers to update every wikilink and relative Markdown link to it, and says how many links in how many notes will change. In open notes the changes are edits you can undo. Other notes are rewritten on disk, atomically. Links keep their form: a bare name stays a bare name unless the new name is taken, and headings, aliases and `.md` are kept.
+- **Reading view and preview:** wikilinks are clickable and missing ones are dimmed. Image embeds show inline, and note embeds show as a quoted block (one level deep, or just the embedded heading's section).
+- The index of titles, aliases, headings and links is built in the background and kept current from the disk. It handles several thousand notes without stalling the editor.
+
+`"wikilinks": false` turns all of this off. None of it applies to files that aren't Markdown.
+
 ## Git
 
-In a git repository, the gutter marks lines added, changed or deleted since the last commit. The side bar colors files by status (M, A, U, D), and the status bar shows the branch.
+In a git repository, the gutter marks lines added, changed or deleted since the last commit. The side bar colors files by status (M, A, U, D), and the status bar shows the branch (or `detached <commit>`).
+
+- **Inline blame.** When the caret rests on a line, its author, date and commit summary appear dimmed after the text; changed lines say "Not committed yet". Typing hides it. Click it, or use **Git: Show Commit**, to open the commit's message and diff in a read-only tab. Turn it off with `"git_blame_inline": false` or **Git: Toggle Inline Blame**. Files over 1 MB are not blamed.
+- **Open Changes.** **Git: Open Changes** (also in the tab and side bar right-click menus) shows the last commit and your text side by side in two read-only tabs, with rows lined up, removed lines in red, added ones in green and the changed part of a line brighter. The two sides scroll together.
+- **Changes one at a time.** Click a change mark in the gutter to see the committed text, with **Revert Change** (put it back in the buffer, one undo step) and **Stage Change** (add just that change to the index). **Git: Next Change** (⌥F5) and **Git: Previous Change** (⇧⌥F5) move between changes, here and in Open Changes. **Git: Stage File** saves and runs `git add`; **Git: Revert File** asks, then replaces the text with the committed version (Undo brings yours back).
+
+Outside a repository these commands just say so. Commits, pushes and branches are left to the terminal.
 
 ## Builds
 
@@ -192,6 +227,43 @@ Built in: Go (build, run, test), Terraform (validate, fmt check, plan), Python, 
 ```
 
 `cmd` can use `$file`, `$file_path`, `$file_name`, `$file_base_name` and `$folder`. `syntax` or `ext` limits a build to some files. `needs` names a file that must exist in the folder or a parent folder, and the build runs there.
+
+## Format on save
+
+Saving a Go or Terraform file runs `gofmt` (or `goimports` when it's installed) or `terraform fmt`. Other languages have formatters too, but they're off until you turn them on:
+
+| Syntax | Formatter |
+| --- | --- |
+| Go | `goimports`, else `gofmt` |
+| Terraform / HCL | `terraform fmt -` |
+| Python | `ruff format`, else `black` |
+| JavaScript, TypeScript, JSON, CSS, SCSS, Markdown, YAML | `prettier`, only in a project with a Prettier config file (`.prettierrc`, `prettier.config.js`…) |
+| Shell | `shfmt` |
+
+```jsonc
+"format_on_save": true,                                // the master switch
+"format_on_save_syntaxes": { "Python": true },         // merged with the defaults: Go and Terraform on
+"format_on_save_only_if_clean": true,
+"formatters": [
+  { "syntax": ["Python"], "cmd": "black -q -", "needs": ["pyproject.toml"] },
+  { "syntax": ["Go"], "cmd": "" }                       // "" turns a formatter off
+]
+```
+
+A formatter reads the file on standard input and writes it to standard output; `$file` is the file's path. It runs with your login shell's PATH, in the file's folder, or where a `needs` file was found. Your formatters come before the built-in ones.
+
+**Only if clean.** With `format_on_save_only_if_clean` (the default), a file is formatted on save only if it was already formatted when inks opened it, or is new. Someone else's unformatted repository isn't reformatted behind your back. **Format Document** formats a file anyway and opts it in for the rest of the session.
+
+**It never blocks a save.** If the formatter is missing, fails, takes more than 3 seconds or prints nothing, the file is saved as it is and the status bar says why. Formatting is one undo step (⌘Z takes it back), and it changes only the lines that differ, so the caret and selections stay on the same code and the view doesn't scroll.
+
+**Turning it off:**
+
+- **Edit › Format on Save** (a checkmark) or **Edit: Toggle Format on Save** in the Command Palette turns it off everywhere.
+- The status bar shows **Format on Save** when saving the current file will format it (**Format on Save: Off** when it won't). Click it to turn formatting off for this file until inks quits.
+- **File › Save Without Formatting** (⌘K ⇧⌘S) saves once without formatting.
+- `.inks-settings` in a project folder's root can turn it off for that project, entirely (`"format_on_save": false`) or per syntax (`"format_on_save_syntaxes": { "Go": false }`). It can't turn formatting on or add formatters, so a cloned repository can't make inks run anything.
+
+**Edit › Format Document** and **Format Selection** run the formatter whatever the switches say. Format Selection formats the selected lines (the whole file when nothing is selected), which works for formatters that accept fragments, like `gofmt` and `terraform fmt`.
 
 ## Settings and key bindings
 
@@ -242,6 +314,32 @@ Run it from the console with `view.run_command('insert_date')`, or bind `insert_
 
 **inks › Packages › Install Package…** installs packages from the public package index, along with their dependencies. Packages can add Python commands and event listeners, palette entries (`.inks-commands`), key bindings (`.inks-keymap`, without `context` rules), snippets (`.inks-snippet`) and color schemes (`.inks-color-scheme` or `.tmTheme`). Packages written for the legacy `*.sublime-*` resource names work too.
 
+### Language servers (LSP)
+
+inks runs the [LSP](https://github.com/sublimelsp/LSP) package and its helper packages as they are, so every `LSP-*` server package works without inks knowing about it. Install them with **inks › Packages › Install Package…**: first `LSP`, then a helper per language, such as `LSP-gopls` (Go), `LSP-pyright` (Python), `LSP-yaml` (YAML) or `LSP-terraform` (Terraform). Their Python libraries come along. Some helpers download their server the first time you open a matching file (LSP-terraform fetches terraform-ls; LSP-pyright and LSP-yaml run `npm`, so they need Node.js). LSP-gopls uses `gopls` from your PATH (`brew install gopls`) when you set `"manageGoplsBinary": false` in its settings, or installs it with `go install` otherwise.
+
+A server starts when you open a file it handles, in the background, and stops when inks quits. Where a server is active:
+
+- errors and warnings are underlined and marked in the gutter, and the status bar names the server;
+- resting the pointer on a symbol shows its documentation;
+- completions come from the server;
+- **F12** goes to the definition and **⇧F12** lists references;
+- the Command Palette has the LSP commands: **LSP: Rename Symbol**, **LSP: Format File**, **LSP: Code Action** and more.
+
+Configure LSP with **Preferences: LSP Settings** in the Command Palette, and each server with its own entry (for example **Preferences: LSP-gopls Settings**). Your changes go in `Packages/User/LSP.sublime-settings` and `Packages/User/LSP-gopls.sublime-settings`:
+
+```jsonc
+// LSP.sublime-settings
+{ "lsp_format_on_save": true }
+
+// LSP-gopls.sublime-settings
+{ "command": ["gopls"], "settings": { "manageGoplsBinary": false } }
+```
+
+Format on save through a server also follows inks' own switches: `format_on_save` and the syntaxes in `format_on_save_syntaxes` (Go and Terraform by default). Add `"Python": true` there to format Python on save with a server.
+
+To turn a server off, run **LSP: Disable Language Server Globally** (or **in Project**) from the Command Palette, or set `"enabled": false` in its settings. To turn LSP off entirely, remove the `LSP` package with **Packages › Remove Package…**.
+
 ## Project layout
 
 ```
@@ -253,24 +351,28 @@ internal/editor/      selections, motions and editing commands
 internal/buffer/      text storage, edits and undo
 internal/search/      literal, regex and structural matching
 internal/texttools/   block sorting, alignment, line tools
+internal/vault/       Obsidian vault index: wikilinks, aliases, headings, backlinks, rename
 internal/syntax/      language detection and highlighting (chroma)
 internal/theme/       color schemes, including package schemes
 internal/plugins/     the embedded Python plugin host and inks modules
 internal/pkgctl/      package index, install, upgrade
-internal/linediff/    line diffs for the git gutter
+internal/linediff/    line diffs: gutter marks, hunks, side-by-side rows
+internal/gitx/        git blame parsing, hunk patches for staging
 internal/macmenu/     native macOS menu bar (Objective-C)
 internal/settings/    defaults and the user settings file
+internal/update/      update checks, download, checks and in-place install
 ```
 
 ## Testing
 
-`make test` runs `go vet` and the unit tests. `make selftest` opens a window and drives the real app through 57 scripted checks: editing, search and replace, the menu bar, git, builds, layouts, folding, macros, plugins and more. It uses a throwaway profile and exits non-zero on failure.
+`make test` runs `go vet` and the unit tests. `make selftest` opens a window and drives the real app through 89 scripted checks: editing, search and replace, the menu bar, git, builds, layouts, folding, macros, plugins and more. It uses a throwaway profile and exits non-zero on failure. On a Mac at the lock screen, where no window can draw, `INKS_SELFTEST_OFFSCREEN=1 go test -run TestSelfTestOffscreen ./internal/ui` runs the same steps off-screen; the checks for extra windows and the menu bar fail there.
 
 Useful environment variables:
 
 - `INKS_USER_DATA=<dir>` uses another profile folder.
 - `INKS_NO_SESSION=1` starts without restoring or saving the session.
 - `INKS_SNAPSHOT=<prefix>` makes `make selftest` also save PNG renders of a few screens.
+- `INKS_VAULT=<dir> go test ./internal/vault -run RealVault -v` times indexing a real vault and renames its most linked-to note in a temporary copy. The vault itself is only read.
 
 ## Releasing
 
@@ -284,20 +386,63 @@ Releases are published on [GitHub](https://github.com/inkstom/inks/releases) fro
    git tag -a v1.0.1 -m "inks 1.0.1" && git push origin v1.0.1
    ```
 
-3. Test and build the disk image, then publish it with the version's changelog section as the release notes:
+3. Test, build, sign and notarize the disk image (one-time setup below) and write `dist/SHA256SUMS`, then publish both with the version's changelog section as the release notes:
 
    ```bash
+   export INKS_SIGN_IDENTITY="Developer ID Application: THOMAS MICHAEL INKS (NZB75PW5GN)"
+   export INKS_NOTARY_PROFILE=inks-notary
    make release
    awk '/^## 1.0.1 /{f=1;next} /^## /{f=0} f' CHANGELOG.md > dist/notes.md
-   gh release create v1.0.1 --verify-tag --title "inks 1.0.1" --notes-file dist/notes.md dist/inks_1.0.1_arm64.dmg
+   gh release create v1.0.1 --verify-tag --title "inks 1.0.1" --notes-file dist/notes.md dist/inks_1.0.1_arm64.dmg dist/SHA256SUMS
    ```
+
+   Always attach `SHA256SUMS`: inks installs updates only from a release that has it, and only an image that matches it. Publish it as a normal release, not a pre-release, or inks won't offer it.
+
+### Signing and notarization
+
+`scripts/sign.sh` signs the app with the hardened runtime and [build-resources/inks.entitlements](build-resources/inks.entitlements), then signs the disk image, with a secure timestamp. Its one entitlement, `com.apple.security.automation.apple-events`, lets inks drive iTerm, Terminal and Finder through `osascript`; Gio, cgo and the Python plugin host need no others. `scripts/notarize.sh` (`make notarize`, or the end of `make release`) submits the disk image, prints Apple's log if it's rejected, staples the ticket to the image and checks it with `stapler validate` and `spctl`. One submission covers the image and the app inside it. Stapling changes the image, so take checksums after it.
+
+| Variable | What it does |
+| --- | --- |
+| `INKS_SIGN_IDENTITY` | Signing identity; unset signs ad hoc (`-`) |
+| `INKS_SIGN_KEYCHAIN` | Keychain to find the identity in (default: the search list) |
+| `INKS_SIGN_KEYCHAIN_PASSWORD` | Unlocks `INKS_SIGN_KEYCHAIN` before signing |
+| `INKS_NOTARY_PROFILE` | notarytool credentials profile; unset skips notarization in `make release` |
+| `INKS_NOTARY_KEYCHAIN` | Keychain holding that profile (default: login) |
+
+One-time setup:
+
+1. Create a **Developer ID Application** certificate (Xcode › Settings › Accounts › Manage Certificates, or developer.apple.com). `security find-identity -v -p codesigning` should list it.
+2. Create an App Store Connect API key (App Store Connect › Users and Access › Integrations › Team Keys, Developer access) and save it for notarytool:
+
+   ```bash
+   xcrun notarytool store-credentials inks-notary \
+     --key ~/Downloads/AuthKey_ABC123DEFG.p8 --key-id ABC123DEFG \
+     --issuer 00000000-0000-0000-0000-000000000000
+   ```
+
+3. To sign over SSH, where the login keychain stays locked, put the certificate (exported as a `.p12` with its private key) and the notary profile in a keychain of their own:
+
+   ```bash
+   KC=~/Library/Keychains/inks-signing.keychain-db
+   security create-keychain -p "$KC_PASSWORD" $KC
+   security set-keychain-settings -lut 21600 $KC   # lock after 6 hours idle
+   security import DeveloperID.p12 -k $KC -T /usr/bin/codesign
+   security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASSWORD" $KC   # no GUI prompt
+   security list-keychains -d user -s $KC ~/Library/Keychains/login.keychain-db
+   xcrun notarytool store-credentials inks-notary --keychain $KC --key … --key-id … --issuer …
+   ```
+
+   Then release with `INKS_SIGN_KEYCHAIN=$KC INKS_SIGN_KEYCHAIN_PASSWORD=… INKS_NOTARY_KEYCHAIN=$KC`. If `find-identity` calls the certificate untrusted, install Apple's *Developer ID - G2* intermediate certificate from apple.com/certificateauthority.
+
+Once a release is signed with a Developer ID, inks copies signed that way only accept updates signed by the same team.
 
 ## Continuous integration
 
 `.gitea/workflows/` holds two Gitea Actions workflows:
 
 - **CI** (every push to `main` and every pull request) runs on the Linux runner (`nuc-docker`): formatting, then `go vet` and unit tests for every package except `internal/ui` and `cmd/inks`, which need Cocoa. Run `make test app selftest` on a Mac for those.
-- **Release** (tags `v*`, which must match `VERSION`): tests, then builds and publishes the disk image.
+- **Release** (tags `v*`, which must match `VERSION`): tests, then builds, signs, notarizes and publishes the disk image. It takes `INKS_SIGN_IDENTITY`, `INKS_SIGN_KEYCHAIN`, `INKS_NOTARY_PROFILE` and `INKS_NOTARY_KEYCHAIN` from repository variables and `INKS_SIGN_KEYCHAIN_PASSWORD` from a secret; without them the image is signed ad hoc.
 
 Release needs a macOS [act_runner](https://docs.gitea.com/usage/actions/act-runner) registered with the label `macos` and running in host mode (not Docker), with the Xcode Command Line Tools installed. If the automatic token can't create releases, add a personal access token with repository write access as the `RELEASE_TOKEN` secret.
 

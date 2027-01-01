@@ -78,6 +78,13 @@ func (a *App) treeMenu(r *treeRow) {
 			}},
 			menuEntry{label: "Open in Default App", fn: func() { go platform.Open(p) }},
 			menuSep)
+		if s := a.git.statusOf(p); s == 'M' || s == 'A' || s == '?' {
+			m = append(m, menuEntry{label: "Open Changes", cmd: "git_open_changes", fn: func() {
+				if d := a.openPath(p); d != nil {
+					a.openChanges(d)
+				}
+			}}, menuSep)
+		}
 	}
 	if dir != "" {
 		m = append(m,
@@ -365,6 +372,9 @@ func (a *App) promptRename(old string) {
 		p := filepath.Join(filepath.Dir(old), name)
 		if _, err := os.Stat(p); err == nil {
 			a.setStatus(name+" already exists", 0)
+			return
+		}
+		if a.renameWithLinks(old, p) {
 			return
 		}
 		if err := os.Rename(old, p); err != nil {

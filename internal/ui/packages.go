@@ -18,6 +18,7 @@ import (
 func (a *App) packages() *pkgctl.Manager {
 	if a.pkg == nil {
 		a.pkg = pkgctl.New(packagesDir(), filepath.Join(settings.DataDir(), "Cache"), filepath.Join(settings.UserDir(), "Packages.inks-settings"))
+		a.pkg.PythonExe = pythonPath(a.set)
 	}
 	return a.pkg
 }

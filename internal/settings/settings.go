@@ -39,6 +39,8 @@ const DefaultText = `// inks default settings. Put your changes in the User sett
 	// in the status bar.
 	"git_gutter": true,
 	"show_git_status": true,
+	// The caret line's author, date and commit summary, after a short pause.
+	"git_blame_inline": true,
 	// Suggest words and plugin completions while typing.
 	"auto_complete": true,
 	"auto_complete_min_chars": 2,
@@ -48,7 +50,25 @@ const DefaultText = `// inks default settings. Put your changes in the User sett
 	"python_path": "",
 	"trim_trailing_white_space_on_save": false,
 	"ensure_newline_at_eof_on_save": false,
+	// Format on save: runs the syntax's formatter (gofmt or goimports,
+	// terraform fmt, ruff or black, prettier, shfmt) when saving. The master
+	// switch is Edit › Format on Save; each syntax is also listed here.
+	// Save Without Formatting (⌘K ⇧⌘S) skips it once.
+	"format_on_save": true,
+	"format_on_save_syntaxes": {"Go": true, "Terraform": true},
+	// Only format files that were already formatted when inks opened them
+	// (or new files), so other people's code isn't reformatted silently.
+	// Format Document opts a file in.
+	"format_on_save_only_if_clean": true,
+	// Your own formatters come first: { "syntax": ["Python"], "cmd":
+	// "black -q -", "needs": ["pyproject.toml"] }. cmd reads the file on
+	// stdin and writes it to stdout; $file is its path. "cmd": "" turns a
+	// syntax's formatter off.
+	"formatters": [],
 	"hot_exit": true,
+	// Look for a newer inks on GitHub at launch and once a day (inks › Check
+	// for Updates… works either way). Nothing about you is sent.
+	"update_check": true,
 	"show_side_bar": true,
 	// Selecting text marks its other matches: filled when the case matches,
 	// outlined when only the case differs (false: exact case only).
@@ -56,6 +76,11 @@ const DefaultText = `// inks default settings. Put your changes in the User sett
 	"highlight_case_insensitive_matches": true,
 	// File-type icons in the side bar and Search results.
 	"sidebar_icons": true,
+	// Obsidian-style Markdown: [[wikilinks]] (⌘-click or F12 to follow),
+	// completion after [[, backlinks in the side bar, link updates when a
+	// note is renamed, embeds in the Reading view. The vault is the nearest
+	// folder with .obsidian/ in it, else the workspace folder.
+	"wikilinks": true,
 	// Right-click › Open Terminal / Claude Code / Codex Here: the terminal
 	// ("iTerm", "Terminal", or "" for iTerm2 when installed) and commands.
 	// Each opens a new window; terminal_new_tab uses a tab in iTerm2's front
@@ -126,6 +151,10 @@ func (s *Settings) Get(key string) any {
 	}
 	return s.defaults[key]
 }
+
+// Layers returns key's user value, then its default (nil when unset), so
+// objects can be merged entry by entry.
+func (s *Settings) Layers(key string) []any { return []any{s.user[key], s.defaults[key]} }
 
 func (s *Settings) Bool(key string) bool {
 	b, _ := s.Get(key).(bool)

@@ -1,5 +1,5 @@
 # Pushing a tag like v1.0.0 builds inks.app, wraps it in a disk image and
-# publishes a Gitea release with the image attached. The release notes come
+# publishes a Gitea release with the image and SHA256SUMS attached. The release notes come
 # from that version's section of CHANGELOG.md.
 name: Release
 on:
@@ -16,7 +16,14 @@ jobs:
           go-version-file: go.mod
       - name: Check the tag matches VERSION
         run: test "${{ github.ref_name }}" = "v$(cat VERSION)"
-      - name: Test and build the disk image
+      - name: Test, build, sign and notarize the disk image
+        # Unset variables sign ad hoc and skip notarization (README, Releasing).
+        env:
+          INKS_SIGN_IDENTITY: ${{ vars.INKS_SIGN_IDENTITY }}
+          INKS_SIGN_KEYCHAIN: ${{ vars.INKS_SIGN_KEYCHAIN }}
+          INKS_SIGN_KEYCHAIN_PASSWORD: ${{ secrets.INKS_SIGN_KEYCHAIN_PASSWORD }}
+          INKS_NOTARY_PROFILE: ${{ vars.INKS_NOTARY_PROFILE }}
+          INKS_NOTARY_KEYCHAIN: ${{ vars.INKS_NOTARY_KEYCHAIN }}
         run: make release
       - name: Publish the release
         env:
@@ -25,4 +32,4 @@ jobs:
           # The automatic token works when it may write releases; otherwise
           # add a personal access token as the RELEASE_TOKEN secret.
           GITEA_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITEA_TOKEN }}
-        run: sh scripts/gitea-release.sh "${{ github.ref_name }}" dist/*.dmg
+        run: sh scripts/gitea-release.sh "${{ github.ref_name }}" dist/*.dmg dist/SHA256SUMS

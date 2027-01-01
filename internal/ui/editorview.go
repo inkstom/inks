@@ -200,6 +200,7 @@ func (a *App) layoutEditor(gtx layout.Context, d *Doc) layout.Dimensions {
 	if len(vis) > 0 {
 		firstLine, lastLine = vis[0].line, vis[len(vis)-1].line
 	}
+	d.topLine = firstLine
 
 	// Text area (clipped, scrolled horizontally).
 	textClip := clip.Rect{Min: image.Pt(g.gutterW, 0), Max: image.Pt(g.textRight(), size.Y)}.Push(gtx.Ops)
@@ -245,6 +246,7 @@ func (a *App) layoutEditor(gtx layout.Context, d *Doc) layout.Dimensions {
 			paint(image.Rect(x0, r.y, x1, r.y+g.lineH), eol)
 		}
 	}
+	a.drawDiffRows(gtx, d, g, vis, tx)
 	// Other places with the selected text: filled when the case matches,
 	// outlined when only the case differs.
 	if oc := a.selectionMatches(d); oc != nil && len(oc.list) > 1 {
@@ -279,6 +281,7 @@ func (a *App) layoutEditor(gtx layout.Context, d *Doc) layout.Dimensions {
 		})
 	}
 	a.drawRegions(gtx, d, rangeOnRows)
+	a.drawLinks(gtx, d, firstLine, lastLine, rangeOnRows)
 	// Find highlights.
 	if a.find.visible {
 		for _, fr := range a.find.visibleMatches(d, firstLine, lastLine) {
@@ -295,6 +298,8 @@ func (a *App) layoutEditor(gtx layout.Context, d *Doc) layout.Dimensions {
 		a.drawRow(gtx, d, r, tx, r.y+baseline, g)
 	}
 	a.drawPhantoms(gtx, d, vis, tx, baseline, g)
+	a.drawAnnotations(gtx, d, vis, tx, baseline, g)
+	a.drawInlineBlame(gtx, d, vis, tx, baseline, g)
 	// Fold markers after the header line of each fold.
 	if len(d.folds) > 0 {
 		d.foldMarks = d.foldMarks[:0]
@@ -380,7 +385,8 @@ func (a *App) layoutEditor(gtx layout.Context, d *Doc) layout.Dimensions {
 			if r.seg > 0 {
 				continue
 			}
-			n := strconv.Itoa(r.line + 1)
+			a.drawRegionIcon(gtx, d, r, g)
+			n := d.lineLabel(r.line)
 			w := int(float32(len(n)) * g.met.Advance)
 			c := s.Gutter
 			if selLines[r.line] {
@@ -565,7 +571,7 @@ func (a *App) editorPointer(gtx layout.Context, d *Doc, g editorGeom) {
 	for {
 		ev, ok := gtx.Event(pointer.Filter{
 			Target:  a.editorTag,
-			Kinds:   pointer.Press | pointer.Drag | pointer.Release | pointer.Scroll,
+			Kinds:   pointer.Press | pointer.Drag | pointer.Release | pointer.Scroll | pointer.Move,
 			ScrollY: pointer.ScrollRange{Min: -1 << 30, Max: 1 << 30},
 			ScrollX: pointer.ScrollRange{Min: -1 << 30, Max: 1 << 30},
 		})
@@ -601,7 +607,11 @@ func (a *App) editorPointer(gtx layout.Context, d *Doc, g editorGeom) {
 			d.lastClick = now
 			d.blink = now
 			switch {
-			case d.clickFold(e.Position):
+			case d.clickFold(e.Position), a.gitClick(gtx, d, g, e.Position):
+				d.clicks = 0
+				continue
+			case e.Modifiers.Contain(key.ModCommand) && a.followLinkAt(d, p):
+				// ⌘-click on a wikilink opens it (wikilinks.go).
 				d.clicks = 0
 				continue
 			case e.Modifiers.Contain(key.ModCommand):
@@ -648,6 +658,8 @@ func (a *App) editorPointer(gtx layout.Context, d *Doc, g editorGeom) {
 			} else if e.Position.Y > float32(g.rect.Dy()) {
 				d.scrollY += float32(g.lineH)
 			}
+		case pointer.Move:
+			a.hoverMoved(d, a.posAt(d, g, e.Position))
 		case pointer.Release:
 			d.dragging = false
 			m.SetSels(m.Sels, m.Main)

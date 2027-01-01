@@ -37,6 +37,7 @@ type App struct {
 	win     *app.Window
 	view    uintptr // the NSView, once the window exists
 	closing bool    // closing on purpose (unsaved changes were handled)
+	drawn   bool    // the window has shown a frame
 	title   string
 	done    chan struct{}
 	// atMouse places the new window under the pointer (a torn-off tab).
@@ -124,6 +125,8 @@ type App struct {
 	statusTags    [4]statusTag
 	sidebarScroll struct{ _ int }
 	sidebarBg     struct{ _ int }
+
+	bl backlinksState // side bar backlinks (backlinks.go)
 }
 
 type editorTagT struct{}
@@ -288,6 +291,12 @@ func (a *App) Run() {
 			gtx := app.NewContext(&a.ops, e)
 			a.mu.Lock()
 			a.frame(gtx)
+			if !a.drawn {
+				a.drawn = true
+				if a.closing {
+					a.perform(system.ActionClose) // asked for before it was shown
+				}
+			}
 			a.mu.Unlock()
 			e.Frame(gtx.Ops)
 		}
@@ -310,6 +319,7 @@ func (a *App) checkpointLoop() {
 			if a.tree.checkStale() {
 				a.fileCache = nil // Goto Anything lists files afresh too
 			}
+			a.refreshVaults()
 			if n%4 == 1 {
 				a.refreshGit()
 			}
@@ -460,6 +470,9 @@ func (a *App) layoutEditorArea(gtx layout.Context) layout.Dimensions {
 	if d == nil {
 		a.layoutNoTabs(gtx)
 		return layout.Dimensions{Size: gtx.Constraints.Max}
+	}
+	if d.pv != nil {
+		return a.layoutPreview(gtx, d)
 	}
 	if !isMarkdown(d) || a.distractionFree {
 		if d.reading {
@@ -719,12 +732,21 @@ func (a *App) save(d *Doc, then func()) {
 		a.saveAs(d, then)
 		return
 	}
+	then, wait := a.lspBeforeSave(d, then)
+	if wait {
+		return
+	}
 	a.py.event("on_pre_save", d, nil, nil)
+	note := a.formatOnSave(d)
 	if err := d.Save(a.set); err != nil {
 		go platform.Message("Unable to save "+tildify(d.Path), err.Error())
 		return
 	}
-	a.setStatus("Saved "+tildify(d.Path), 2*time.Second)
+	if note != "" {
+		a.setStatus("Saved "+tildify(d.Path)+note, 6*time.Second)
+	} else {
+		a.setStatus("Saved "+tildify(d.Path), 2*time.Second)
+	}
 	a.py.event("on_post_save", d, nil, nil)
 	if d.gitBaseAt.IsZero() {
 		a.loadGitBase(d)
@@ -920,6 +942,9 @@ func (a *App) sessionState() session {
 	}
 	for _, x := range docs {
 		d := x.d
+		if d.pv != nil {
+			continue // side previews aren't restored
+		}
 		h := d.M.MainSel().Head
 		sd := sessionDoc{Path: d.Path, Name: d.Name, Lang: d.Lang, Line: h.Line, Col: h.Col, ScrollY: d.scrollY, Group: x.g}
 		if d.Dirty() || d.Path == "" {

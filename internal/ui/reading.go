@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -55,6 +56,7 @@ type mdSpan struct {
 	text                       string
 	bold, italic, code, strike bool
 	link                       string
+	embed                      bool // a ![[wikilink]]
 }
 
 const (
@@ -63,6 +65,7 @@ const (
 	mdCode
 	mdRule
 	mdTable
+	mdImage
 )
 
 type mdBlock struct {
@@ -74,12 +77,23 @@ type mdBlock struct {
 	spans  []mdSpan
 	code   []string
 	rows   [][][]mdSpan // table rows of cells; the first is the header
+	img    string       // image file (mdImage)
+	line   int          // source line the block starts on
 }
 
 var mdParser = goldmark.New(goldmark.WithExtensions(extension.GFM)).Parser()
 
-func parseMarkdown(src []byte) []mdBlock {
-	p := &mdParse{src: src}
+func parseMarkdown(src []byte) []mdBlock { return parseMarkdownWith(src, nil, 0) }
+
+// parseMarkdownWith parses with a vault (res, may be nil) for wikilinks
+// and embeds; depth counts the notes embedded around this one.
+func parseMarkdownWith(src []byte, res *mdResolver, depth int) []mdBlock {
+	p := &mdParse{src: src, res: res, depth: depth}
+	for i, c := range src {
+		if c == '\n' {
+			p.starts = append(p.starts, i+1)
+		}
+	}
 	p.walk(mdParser.Parse(gmtext.NewReader(src)), 0, 0)
 	return p.blocks
 }
@@ -88,10 +102,14 @@ type mdParse struct {
 	src    []byte
 	blocks []mdBlock
 	bullet string // marker for the next block (first block of a list item)
+	res    *mdResolver
+	depth  int
+	starts []int // offsets where lines 1… start
+	line   int   // source line of the block being parsed
 }
 
 func (p *mdParse) add(b mdBlock, indent, quote int) {
-	b.indent, b.quote, b.bullet = indent, quote, p.bullet
+	b.indent, b.quote, b.bullet, b.line = indent, quote, p.bullet, p.line
 	p.bullet = ""
 	p.blocks = append(p.blocks, b)
 }
@@ -107,11 +125,18 @@ func (p *mdParse) lines(n ast.Node) []string {
 }
 
 func (p *mdParse) walk(n ast.Node, indent, quote int) {
+	if n.Type() == ast.TypeBlock && n.Lines().Len() > 0 {
+		p.line = sort.SearchInts(p.starts, n.Lines().At(0).Start+1)
+	}
 	switch n := n.(type) {
 	case *ast.Heading:
-		p.add(mdBlock{kind: mdHeading, level: n.Level, spans: p.inline(n, mdSpan{bold: true})}, indent, quote)
+		spans := p.inline(n, mdSpan{bold: true})
+		if p.res != nil {
+			spans = wikiSpans(spans)
+		}
+		p.add(mdBlock{kind: mdHeading, level: n.Level, spans: spans}, indent, quote)
 	case *ast.Paragraph, *ast.TextBlock:
-		p.add(mdBlock{kind: mdPara, spans: p.inline(n, mdSpan{})}, indent, quote)
+		p.para(n, indent, quote)
 	case *ast.ThematicBreak:
 		p.add(mdBlock{kind: mdRule}, indent, quote)
 	case *ast.FencedCodeBlock, *ast.CodeBlock:
@@ -238,6 +263,7 @@ type mdItem struct {
 	px   int
 	col  color.NRGBA
 	link string
+	img  *mdImg
 }
 
 type mdView struct {
@@ -245,6 +271,7 @@ type mdView struct {
 	scheme         *theme.Scheme
 	items          []mdItem
 	height         int
+	marks          [][2]int // each block's source line and y
 }
 
 var mdWords = regexp.MustCompile(`\n|\s+|\S+`)
@@ -258,7 +285,7 @@ func (a *App) mdLayout(d *Doc, width, px int) *mdView {
 	v := &mdView{ver: ver, width: width, px: px, scheme: s}
 	d.mdView = v
 	if d.mdBlocks == nil || d.mdVer != ver {
-		d.mdBlocks, d.mdVer = parseMarkdown([]byte(d.M.Buf.Text("\n"))), ver
+		d.mdBlocks, d.mdVer = a.parseDoc(d), ver
 	}
 	ui, mono := a.fonts.UI, a.fonts.Mono
 	muted := theme.Mix(s.Fg, s.Bg, 0.35)
@@ -296,6 +323,9 @@ func (a *App) mdLayout(d *Doc, width, px int) *mdView {
 			}
 			if sp.link != "" {
 				col = link
+				if !a.wikiResolved(d, sp.link) {
+					col = muted
+				}
 			}
 			for _, word := range mdWords.FindAllString(sp.text, -1) {
 				if word == "\n" {
@@ -348,6 +378,7 @@ func (a *App) mdLayout(d *Doc, width, px int) *mdView {
 			v.items = append(v.items, mdItem{r: image.Rect(x0-bw-px/2, y, x0-px/2, y+lineH), text: b.bullet, base: y + (lineH-(met.Ascent+met.Descent))/2 + met.Ascent, fnt: ui, px: px, col: muted})
 		}
 		gap := px * 3 / 4
+		v.marks = append(v.marks, [2]int{b.line, start})
 		switch b.kind {
 		case mdHeading:
 			hpx := px * []int{0, 200, 160, 130, 112, 100, 100}[min(b.level, 6)] / 100
@@ -382,6 +413,15 @@ func (a *App) mdLayout(d *Doc, width, px int) *mdView {
 			y += h
 		case mdTable:
 			y += a.mdTable(v, b.rows, x0, y, w, px, fg)
+		case mdImage:
+			if im := loadImage(b.img); im.ok {
+				iw := min(im.size.X, w)
+				ih := im.size.Y * iw / im.size.X
+				v.items = append(v.items, mdItem{r: image.Rect(x0, y, x0+iw, y+ih), img: im})
+				y += ih
+			} else {
+				y += flow([]mdSpan{{text: "[image: " + filepath.Base(b.img) + "]"}}, x0, w, px, muted)
+			}
 		}
 		for q := 0; q < b.quote; q++ {
 			bx := left + b.indent*indentW + q*quoteW
@@ -511,6 +551,10 @@ func (a *App) layoutReading(gtx layout.Context, d *Doc) layout.Dimensions {
 			continue
 		}
 		r := it.r.Sub(image.Pt(0, top))
+		if it.img != nil {
+			drawImage(gtx.Ops, it.img, r)
+			continue
+		}
 		if it.text == "" {
 			fill(gtx.Ops, r, it.col)
 			continue
@@ -551,6 +595,9 @@ func (a *App) readingKey(d *Doc, e key.Event) {
 
 // openLink follows a link: web links in the browser, local files in inks.
 func (a *App) openLink(d *Doc, target string) {
+	if a.followMdLink(d, target) {
+		return
+	}
 	if strings.HasPrefix(target, "#") {
 		return
 	}

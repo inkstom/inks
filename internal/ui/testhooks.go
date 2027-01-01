@@ -21,6 +21,8 @@ import (
 	"inks/internal/macmenu"
 	"inks/internal/remote"
 	"inks/internal/settings"
+	"inks/internal/update"
+	"inks/internal/vault"
 )
 
 // Snapshot renders the current UI off-screen into a PNG.
@@ -133,7 +135,7 @@ func expect(cond bool, format string, args ...any) error {
 func SelfTest(dir string) *TestHooks {
 	file := dir + "/main.tf"
 	_ = os.WriteFile(file, []byte("resource \"b\" \"x\" {\n  y = 2\n}\n\nresource \"a\" \"y\" {\n  long_name = 1\n  z = 3\n}\n"), 0o644)
-	return &TestHooks{steps: []func(a *App) error{
+	return &TestHooks{steps: append([]func(a *App) error{
 		func(a *App) error {
 			d := a.openPath(file)
 			return expect(d != nil && d.Lang == "Terraform", "open + detect: %+v", d)
@@ -309,6 +311,100 @@ func SelfTest(dir string) *TestHooks {
 			_, onDisk := a.git.status[dir+"/repo/g.txt"]
 			br := a.gitBranchFor(a.doc())
 			return expect(br != "" && !onDisk, "git status: branch %q, status %v", br, a.git.status)
+		},
+		// Blame, Open Changes and hunk actions on the same file.
+		// NOTE: added without a GUI run; not yet run by make selftest.
+		func(a *App) error {
+			d := a.doc()
+			d.M.SetSels([]buffer.Range{buffer.Cursor(buffer.Pos{})}, 0)
+			d.blink = time.Now().Add(-time.Second)
+			c, ok := a.blameAt(d, 0)
+			if !ok {
+				return errWait
+			}
+			nc, ok2 := a.blameAt(d, 1)
+			return expect(c.Author == "t" && c.Summary == "x" && ok2 && nc.Uncommitted(), "blame: %+v / %+v", c, nc)
+		},
+		func(a *App) error {
+			// Drawn once the caret rests.
+			if d := a.doc(); d.gx.blameRect.Empty() {
+				d.blink = time.Now().Add(-time.Second)
+				return errWait
+			}
+			return nil
+		},
+		func(a *App) error {
+			a.stageChange(a.doc(), 3) // the added "new" line
+			return nil
+		},
+		func(a *App) error {
+			out, _ := git(dir+"/repo", "diff", "--cached")
+			if !strings.Contains(out, "+new") {
+				return errWait
+			}
+			return expect(!strings.Contains(out, "TWO"), "staged more than the change:\n%s", out)
+		},
+		func(a *App) error {
+			d := a.doc()
+			a.revertChange(d, 1)
+			if d.M.Buf.Line(1) != "two" {
+				return fmt.Errorf("revert change: %q", d.M.Buf.Line(1))
+			}
+			a.run("undo", nil)
+			return expect(d.M.Buf.Line(1) == "TWO", "undo revert: %q", d.M.Buf.Line(1))
+		},
+		func(a *App) error {
+			d := a.doc()
+			a.run("git_open_changes", nil)
+			r := a.doc()
+			if r == d || r.gx.diff == nil || len(a.groups) != 2 {
+				return fmt.Errorf("open changes: %d groups, diff view %v", len(a.groups), r.gx.diff != nil)
+			}
+			l := r.gx.diff.peer
+			ok := l.M.Buf.LineCount() == r.M.Buf.LineCount() && l.M.Buf.Line(1) == "two" && r.M.Buf.Line(1) == "TWO" &&
+				l.M.Buf.Line(3) == "" && r.M.Buf.Line(3) == "new" && r.M.MainSel().Head.Line == 1 && r.M.ReadOnly && l.M.ReadOnly
+			a.run("git_next_change", nil)
+			next := r.M.MainSel().Head.Line
+			a.closeDocs([]*Doc{l, r})
+			a.setLayout("single")
+			a.activate(d)
+			return expect(ok && next == 3, "open changes: left %q right %q next %d", l.M.Buf.Text("\n"), r.M.Buf.Text("\n"), next)
+		},
+		func(a *App) error {
+			a.showCommit(a.doc(), 0)
+			return nil
+		},
+		func(a *App) error {
+			c := a.doc()
+			if !strings.HasPrefix(c.Name, "commit ") {
+				return errWait
+			}
+			ok := c.M.ReadOnly && strings.Contains(c.M.Buf.Text("\n"), "+one")
+			a.closeDoc(a.active, nil)
+			return expect(ok, "show commit: %q", c.M.Buf.Text("\n"))
+		},
+		func(a *App) error {
+			a.run("git_stage_file", nil) // saves first
+			return nil
+		},
+		func(a *App) error {
+			out, _ := git(dir+"/repo", "diff", "--cached")
+			if !strings.Contains(out, "+TWO") {
+				return errWait
+			}
+			return expect(!a.doc().Dirty(), "stage file left unsaved changes")
+		},
+		func(a *App) error {
+			a.run("git_toggle_inline_blame", nil)
+			off := !a.set.Bool("git_blame_inline")
+			a.run("git_toggle_inline_blame", nil)
+			return expect(off && a.set.Bool("git_blame_inline"), "toggle inline blame")
+		},
+		func(a *App) error {
+			// Outside a repository the git commands only say so.
+			d := a.openPath(dir + "/a.tf")
+			a.run("git_open_changes", nil)
+			return expect(a.doc() == d && len(a.groups) == 1 && strings.Contains(a.status, "Not in a git repository"), "outside a repo: %q", a.status)
 		},
 		func(a *App) error {
 			// Word wrap: a long line takes several rows; ↓ moves by row.
@@ -853,6 +949,31 @@ func SelfTest(dir string) *TestHooks {
 			}
 			return nil
 		},
+		// Update notice (unrun so far: added while the Mac was locked).
+		func(a *App) error {
+			if err := expect(a.commands["check_for_updates"] != nil && a.commands["update_options"] != nil, "update commands missing"); err != nil {
+				return err
+			}
+			a.newRelease = &update.Release{Tag: "v99.0.0", Page: "https://github.com/inkstom/inks/releases/tag/v99.0.0"}
+			text, cmd := a.updateItem()
+			if err := expect(text == "inks 99.0.0 available" && cmd == "update_options", "status bar notice: %q %q", text, cmd); err != nil {
+				return err
+			}
+			a.run("update_options", nil)
+			return expect(a.quick.visible, "update choices not shown")
+		},
+		func(a *App) error {
+			if len(a.quick.items) == 0 {
+				return errWait
+			}
+			var got []string
+			for _, it := range a.quick.items {
+				got = append(got, it.Caption)
+			}
+			a.quick.cancel()
+			a.newRelease = nil
+			return expect(strings.Join(got, "|") == "Install inks 99.0.0 and Relaunch|Release Notes|Skip This Version", "update choices: %q", got)
+		},
 		func(a *App) error {
 			// The dump runs on the main thread, which waits on frames: do it
 			// outside the frame and poll.
@@ -869,9 +990,233 @@ func SelfTest(dir string) *TestHooks {
 			if os.Getenv("INKS_DUMP_MENU") != "" {
 				fmt.Print(dump)
 			}
-			return expect(strings.Contains(dump, "Find in Files… [⇧⌘f]") && strings.Contains(dump, "Quit inks [⌘q]") && strings.Contains(dump, "Open Recent"), "native menu missing items:\n%s", dump)
+			return expect(strings.Contains(dump, "Find in Files… [⇧⌘f]") && strings.Contains(dump, "Quit inks [⌘q]") && strings.Contains(dump, "Open Recent") && strings.Contains(dump, "Check for Updates…"), "native menu missing items:\n%s", dump)
 		},
-	}}
+	}, append(formatSelfTest(dir), vaultSteps(dir)...)...)}
+}
+
+// formatSelfTest checks format on save with the real gofmt (or goimports).
+func formatSelfTest(dir string) []func(a *App) error {
+	file := dir + "/fmt.go"
+	clean, messy := "package main\n\nfunc main() {}\n", "package main\n\nfunc  main(){}\n"
+	_ = os.WriteFile(file, []byte(clean), 0o644)
+	var d *Doc
+	setText := func(text string) {
+		e, _ := diffEdit(d.M.Buf, d.M.Buf.Text("\n"), text)
+		d.M.Buf.Apply([]buffer.Edit{e}, d.M.Sels, buffer.ApplyOptions{})
+	}
+	menuChecked := func(a *App) bool {
+		for _, m := range a.menuSpec() {
+			for _, it := range m.sub {
+				if it.cmd == "toggle_format_on_save" {
+					return it.checked
+				}
+			}
+		}
+		return false
+	}
+	return []func(a *App) error{
+		func(a *App) error {
+			d = a.openPath(file)
+			if d.fmtClean == 0 || d.fmtClean == 2 {
+				a.formatStatus(d) // starts the background check
+				return errWait
+			}
+			return expect(a.formatStatus(d) == "Format on Save" && menuChecked(a), "format status %q, fmtClean %d, menu checked %v", a.formatStatus(d), d.fmtClean, menuChecked(a))
+		},
+		func(a *App) error {
+			setText(messy)
+			a.run("save", nil)
+			data, _ := os.ReadFile(file)
+			return expect(string(data) == clean && d.M.Buf.Text("\n") == clean && !d.Dirty(), "format on save: disk %q, buffer %q", data, d.M.Buf.Text("\n"))
+		},
+		func(a *App) error {
+			a.run("undo", nil)
+			if err := expect(d.M.Buf.Text("\n") == messy, "one undo should bring back the unformatted text: %q", d.M.Buf.Text("\n")); err != nil {
+				return err
+			}
+			a.run("save_without_formatting", nil)
+			data, _ := os.ReadFile(file)
+			return expect(string(data) == messy && !d.fmtSkip, "save without formatting wrote %q", data)
+		},
+		func(a *App) error {
+			a.run("toggle_format_on_save_file", nil)
+			setText(messy + "\n")
+			a.run("save", nil)
+			data, _ := os.ReadFile(file)
+			off := string(data) == messy+"\n" && a.formatStatus(d) == "Format on Save: Off"
+			a.run("toggle_format_on_save_file", nil)
+			return expect(off && !d.fmtOff, "off for this file: disk %q", data)
+		},
+		func(a *App) error {
+			a.run("toggle_format_on_save", nil)
+			off := !a.set.Bool("format_on_save") && !a.formatOnSaveEnabled(d) && !menuChecked(a)
+			a.run("toggle_format_on_save", nil)
+			return expect(off && a.set.Bool("format_on_save"), "the Format on Save menu switch")
+		},
+		func(a *App) error {
+			a.run("format_document", nil)
+			return expect(d.M.Buf.Text("\n") == clean && a.keymap.KeysFor("save_without_formatting", nil) == "⌘K ⇧⌘S", "format document: %q, keys %q", d.M.Buf.Text("\n"), a.keymap.KeysFor("save_without_formatting", nil))
+		},
+	}
+}
+
+// vaultSteps checks Obsidian-style Markdown: following links, creating a
+// note from an unresolved one, completion, backlinks, renaming with link
+// updates, the side preview and the "wikilinks" switch.
+// shortcut: written while the Mac mini sat at the lock screen, so make selftest has not run these yet.
+func vaultSteps(dir string) []func(a *App) error {
+	root := filepath.Join(dir, "vault")
+	note := filepath.Join(root, "notes", "Start.md")
+	target := filepath.Join(root, "deep", "Target Note.md")
+	other := filepath.Join(root, "Other.md")
+	startText := "See [[Target Note#Second]] and [[Nowhere]].\n"
+	var x *vault.Index
+	preview := func(a *App, src *Doc) *Doc {
+		for _, d := range a.allDocs() {
+			if d.pv != nil && d.pv.src == src {
+				return d
+			}
+		}
+		return nil
+	}
+	return []func(a *App) error{
+		func(a *App) error {
+			for _, p := range []string{".obsidian", "notes", "deep"} {
+				_ = os.MkdirAll(filepath.Join(root, p), 0o755)
+			}
+			_ = os.WriteFile(filepath.Join(root, ".obsidian", "app.json"), []byte(`{"newFileLocation": "folder", "newFileFolderPath": "Inbox"}`), 0o644)
+			_ = os.WriteFile(note, []byte(startText), 0o644)
+			_ = os.WriteFile(target, []byte("---\naliases: [TN]\n---\n# First\ntext\n## Second\nmore\n"), 0o644)
+			_ = os.WriteFile(other, []byte("Also [[target note|the target]].\n"), 0o644)
+			d := a.openPath(note)
+			if d == nil {
+				return fmt.Errorf("vault: couldn't open %s", note)
+			}
+			x = a.noteVault(d)
+			return expect(x != nil && x.Root == root, "vault root: %+v", x)
+		},
+		func(a *App) error {
+			if !x.Ready() {
+				return errWait
+			}
+			// F12 on a wikilink opens the note at its heading.
+			d := a.openPath(note)
+			d.M.SetSels([]buffer.Range{buffer.Cursor(buffer.Pos{Col: 8})}, 0)
+			a.run("goto_definition", nil)
+			nd := a.doc()
+			if nd == nil || nd.Path != target {
+				return fmt.Errorf("F12 on [[Target Note#Second]] opened %v", nd)
+			}
+			return expect(nd.M.MainSel().Head.Line == 5, "F12 put the caret on line %d, want the heading on 5", nd.M.MainSel().Head.Line)
+		},
+		func(a *App) error {
+			// An unresolved link creates its note in Obsidian's new-note folder.
+			src := a.openPath(note)
+			l, ok := linkAt(src, buffer.Pos{Col: 33})
+			if !ok || l.Target != "Nowhere" || x.ResolveLink(l, note) != "" {
+				return fmt.Errorf("unresolved link at col 33: %+v", l)
+			}
+			p := x.NewNotePath(l.Target, note)
+			nd := a.createNote(x, p)
+			return expect(nd != nil && p == filepath.Join(root, "Inbox", "Nowhere.md") && x.Resolve("nowhere", note) == p, "created %q", p)
+		},
+		func(a *App) error {
+			// [[ completes note titles and aliases, [[Note# its headings.
+			d := a.openPath(note)
+			c := a.complete
+			d.M.SetSels([]buffer.Range{buffer.Cursor(d.M.Buf.EndPos())}, 0)
+			d.M.Insert("[[targ")
+			a.complete.afterType(d, "g")
+			if !c.visible || !c.wiki || len(c.items) == 0 || c.items[0].label != "Target Note" {
+				return fmt.Errorf("note completion: %+v", c.items)
+			}
+			c.accept()
+			if line := d.M.Buf.Line(d.M.Buf.LineCount() - 1); line != "[[Target Note]]" {
+				return fmt.Errorf("accepted note: %q", line)
+			}
+			d.M.Insert(" [[TN")
+			a.complete.afterType(d, "N")
+			if len(c.items) == 0 || c.items[0].label != "TN" || c.items[0].apply != "Target Note|TN]]" {
+				return fmt.Errorf("alias completion: %+v", c.items)
+			}
+			c.hide()
+			d.M.Insert(" [[Target Note#se")
+			a.complete.afterType(d, "e")
+			if !c.visible || len(c.items) != 1 || c.items[0].label != "Second" {
+				return fmt.Errorf("heading completion: %+v", c.items)
+			}
+			c.hide()
+			d.M.Buf.SetText(startText)
+			return expect(!d.Dirty(), "note left edited")
+		},
+		func(a *App) error {
+			// Backlinks list the other notes linking here, with their lines.
+			rows := backlinkRows(x, target)
+			return expect(len(rows) == 2 && rows[0].path == other && rows[0].context == "Also [[target note|the target]].", "backlinks: %+v", rows)
+		},
+		func(a *App) error {
+			// Renaming rewrites the links: undoable edits in open notes (saved,
+			// as they had no other changes), atomic rewrites of closed ones.
+			d := a.openPath(note)
+			renamed := filepath.Join(root, "deep", "Renamed.md")
+			if err := a.renameNote(x, target, renamed, true); err != nil {
+				return err
+			}
+			if got := d.M.Buf.Line(0); got != "See [[Renamed#Second]] and [[Nowhere]]." || d.Dirty() {
+				return fmt.Errorf("open note after rename: %q (unsaved %v)", got, d.Dirty())
+			}
+			if data, _ := os.ReadFile(other); string(data) != "Also [[Renamed|the target]].\n" {
+				return fmt.Errorf("closed note after rename: %q", data)
+			}
+			a.activate(d)
+			a.run("undo", nil)
+			undone := d.M.Buf.Line(0)
+			a.run("redo", nil)
+			return expect(undone == strings.TrimSuffix(startText, "\n") && !d.Dirty(), "undo rename edits: %q", undone)
+		},
+		func(a *App) error {
+			// The side preview renders the note and catches up after typing.
+			d := a.openPath(note)
+			a.openPreviewToSide()
+			if preview(a, d) == nil || len(a.groups) < 2 {
+				return fmt.Errorf("no side preview")
+			}
+			d.M.SetSels([]buffer.Range{buffer.Cursor(d.M.Buf.EndPos())}, 0)
+			d.M.Insert("\n# Added")
+			return nil
+		},
+		func(a *App) error {
+			_, src := a.findOpen(note)
+			pv := preview(a, src)
+			if pv == nil {
+				return fmt.Errorf("side preview gone")
+			}
+			if !strings.Contains(pv.M.Buf.Text("\n"), "# Added") || len(pv.mdBlocks) == 0 {
+				return errWait
+			}
+			link := false
+			for _, b := range pv.mdBlocks {
+				for _, s := range b.spans {
+					link = link || s.link == "[[Renamed#Second]]"
+				}
+			}
+			gi, i := a.groupOf(pv)
+			a.withGroup(gi, func() { a.closeDoc(i, nil) })
+			src.M.Buf.SetText(startText)
+			src.markSaved()
+			a.setLayout("single")
+			return expect(link, "preview blocks have no wikilink: %+v", pv.mdBlocks)
+		},
+		func(a *App) error {
+			// "wikilinks": false turns it all off.
+			_ = a.set.Set("wikilinks", false)
+			d := a.openPath(note)
+			off := a.noteVault(d) == nil && !a.followLinkAt(d, buffer.Pos{Col: 8})
+			_ = a.set.Set("wikilinks", true)
+			return expect(off, "wikilinks still active with the setting off")
+		},
+	}
 }
 
 func firstCaption(items []QuickItem) string {

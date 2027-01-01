@@ -21,6 +21,7 @@ type menuItem struct {
 	disabled bool
 	sub      []menuItem
 	sep      bool
+	checked  bool
 }
 
 var sep = menuItem{sep: true}
@@ -73,6 +74,7 @@ func (a *App) menuSpec() []menuItem {
 	return []menuItem{
 		subMenu("inks",
 			menuItem{title: "About inks", sel: "orderFrontStandardAboutPanel:"},
+			cmdItem("Check for Updates…", "check_for_updates"),
 			sep,
 			cmdItem("Settings…", "edit_settings"),
 			cmdItem("Key Bindings", "edit_keybindings"),
@@ -113,6 +115,7 @@ func (a *App) menuSpec() []menuItem {
 			cmdItem("Save", "save"),
 			cmdItem("Save As…", "prompt_save_as"),
 			cmdItem("Save All", "save_all"),
+			cmdItem("Save Without Formatting", "save_without_formatting"),
 			sep,
 			cmdItem("Reveal in Finder", "reveal_in_finder"),
 			cmdItem("Revert File", "revert_file"),
@@ -183,8 +186,14 @@ func (a *App) menuSpec() []menuItem {
 				cmdItem("Numbered List", "markdown_numbered_list"),
 				cmdItem("Task List", "markdown_task_list"),
 				cmdItem("Quote", "markdown_quote"),
+				sep,
+				cmdItem("Rename Note…", "rename_note"),
 			),
 			cmdItem("Filter Through Command…", "filter_through_command"),
+			sep,
+			cmdItem("Format Document", "format_document"),
+			cmdItem("Format Selection", "format_selection"),
+			menuItem{title: "Format on Save", cmd: "toggle_format_on_save", checked: a.set.Bool("format_on_save")},
 		),
 		subMenu("Selection",
 			cmdItem("Split into Lines", "split_selection_into_lines"),
@@ -240,6 +249,7 @@ func (a *App) menuSpec() []menuItem {
 			),
 			sep,
 			cmdItem("Markdown Reading View", "toggle_markdown_preview"),
+			cmdItem("Markdown Preview to the Side", "markdown_preview_to_side"),
 			cmdItem("Word Wrap", "toggle_word_wrap"),
 			cmdItem("Minimap", "toggle_minimap"),
 			cmdItem("Indent Guides", "toggle_indent_guides"),
@@ -325,7 +335,7 @@ func (a *App) installMenu() {
 				out = append(out, macmenu.Item{Sep: true})
 				continue
 			}
-			m := macmenu.Item{Title: it.title, Role: it.role, Selector: it.sel, Disabled: it.disabled}
+			m := macmenu.Item{Title: it.title, Role: it.role, Selector: it.sel, Disabled: it.disabled, Checked: it.checked}
 			k := it.key
 			if it.cmd != "" {
 				actions = append(actions, it)

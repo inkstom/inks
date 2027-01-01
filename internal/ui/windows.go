@@ -69,7 +69,11 @@ func (a *App) closeWindow() {
 // forceClose closes the window without asking.
 func (a *App) forceClose() {
 	a.closing = true
-	a.perform(system.ActionClose)
+	// Gio frees a window closed while it's still being created, then crashes
+	// in cascadeTopLeftFromPoint: a new window closes after its first frame.
+	if a.drawn {
+		a.perform(system.ActionClose)
+	}
 }
 
 // detach removes d from this window without closing it.

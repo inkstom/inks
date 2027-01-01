@@ -428,6 +428,8 @@ func (a *App) registerCommands() {
 	reg("expand_folders", "View: Expand All Folders", func(map[string]any) { a.tree.expandAll() })
 	reg("install_cli", "Shell Command: Install 'inks' Command in PATH", func(map[string]any) { a.installCLI() })
 	reg("uninstall_cli", "Shell Command: Uninstall 'inks' Command from PATH", func(map[string]any) { a.uninstallCLI() })
+	reg("check_for_updates", "inks: Check for Updates…", func(map[string]any) { a.checkForUpdatesNow() })
+	reg("update_options", "", func(map[string]any) { a.updateOptions() })
 	reg("show_folders", "View: Show Folders", func(map[string]any) {
 		a.sideMode = "folders"
 		a.setSidebar(true)
@@ -463,6 +465,7 @@ func (a *App) registerCommands() {
 
 	a.registerPackageCommands(reg)
 	a.registerClassicCommands(reg, text)
+	a.registerLSPCommands(reg)
 	tx("sort_lines_case_sensitive", "Text: Sort Lines (Case Sensitive)", func(t string) (string, error) { return texttools.SortLines(t, "case", false, 0, ""), nil })
 
 	// Folding, bookmarks, jumps, macros
@@ -581,6 +584,12 @@ func (a *App) registerCommands() {
 			a.setStatus("Reading view is for Markdown files", 0)
 		}
 	})
+	reg("markdown_preview_to_side", "Markdown: Open Preview to the Side", func(map[string]any) { a.openPreviewToSide() })
+	reg("rename_note", "Markdown: Rename Note…", func(map[string]any) {
+		if d := srcDoc(a.doc()); d != nil && d.Path != "" {
+			a.promptRename(d.Path)
+		}
+	})
 	md := func(name, caption string, fn func(d *Doc)) {
 		text(name, "Markdown: "+caption, func(d *Doc, _ map[string]any) {
 			if !d.reading {
@@ -678,7 +687,21 @@ func (a *App) registerCommands() {
 			a.chrome = theme.ChromeFor(a.scheme)
 		}
 	})
-	reg("edit_settings", "Preferences: Settings", func(map[string]any) {
+	reg("edit_settings", "Preferences: Settings", func(args map[string]any) {
+		// A package's settings: its defaults beside the user's copy.
+		if base, _ := args["base_file"].(string); base != "" {
+			base = strings.Replace(base, "${packages}", packagesDir(), 1)
+			if d := a.openPath(base); d != nil {
+				d.M.ReadOnly = true
+			}
+			user := filepath.Join(settings.UserDir(), filepath.Base(base))
+			_, missing := os.Stat(user)
+			if d := a.openPath(user); d != nil && missing != nil {
+				def, _ := args["default"].(string)
+				d.M.Buf.Apply([]buffer.Edit{{Text: strings.Replace(def, "$0", "", 1)}}, nil, buffer.ApplyOptions{})
+			}
+			return
+		}
 		d := a.newDoc(settings.DefaultText, "")
 		d.Name = "Default settings (read-only reference)"
 		d.Scratch = true
@@ -715,6 +738,8 @@ func (a *App) registerCommands() {
 	prompt("filter_through_command", "Text: Filter Through Command… (awk, sed, sort, jq…)", "Filter through command:", "sort | uniq -c | sort -rn", func(t, cmd string) (string, error) {
 		return a.filterThrough(cmd, t)
 	})
+	a.registerFormatCommands(reg)
+	a.registerGitCommands()
 }
 
 func titleCase(s string) string {
