@@ -41,6 +41,7 @@ var DefaultBindings = []Binding{
 	b("super+s", "save"),
 	b("super+shift+s", "prompt_save_as"),
 	b("super+alt+s", "save_all"),
+	b("super+k, super+shift+s", "save_without_formatting"),
 	b("super+w", "close"),
 	b("super+q", "quit"),
 	b("super+k, super+w", "close_all"),

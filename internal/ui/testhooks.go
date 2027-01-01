@@ -134,7 +134,7 @@ func expect(cond bool, format string, args ...any) error {
 func SelfTest(dir string) *TestHooks {
 	file := dir + "/main.tf"
 	_ = os.WriteFile(file, []byte("resource \"b\" \"x\" {\n  y = 2\n}\n\nresource \"a\" \"y\" {\n  long_name = 1\n  z = 3\n}\n"), 0o644)
-	return &TestHooks{steps: []func(a *App) error{
+	return &TestHooks{steps: append([]func(a *App) error{
 		func(a *App) error {
 			d := a.openPath(file)
 			return expect(d != nil && d.Lang == "Terraform", "open + detect: %+v", d)
@@ -897,7 +897,73 @@ func SelfTest(dir string) *TestHooks {
 			}
 			return expect(strings.Contains(dump, "Find in Files… [⇧⌘f]") && strings.Contains(dump, "Quit inks [⌘q]") && strings.Contains(dump, "Open Recent") && strings.Contains(dump, "Check for Updates…"), "native menu missing items:\n%s", dump)
 		},
-	}}
+	}, formatSelfTest(dir)...)}
+}
+
+// formatSelfTest checks format on save with the real gofmt (or goimports).
+func formatSelfTest(dir string) []func(a *App) error {
+	file := dir + "/fmt.go"
+	clean, messy := "package main\n\nfunc main() {}\n", "package main\n\nfunc  main(){}\n"
+	_ = os.WriteFile(file, []byte(clean), 0o644)
+	var d *Doc
+	setText := func(text string) {
+		e, _ := diffEdit(d.M.Buf, d.M.Buf.Text("\n"), text)
+		d.M.Buf.Apply([]buffer.Edit{e}, d.M.Sels, buffer.ApplyOptions{})
+	}
+	menuChecked := func(a *App) bool {
+		for _, m := range a.menuSpec() {
+			for _, it := range m.sub {
+				if it.cmd == "toggle_format_on_save" {
+					return it.checked
+				}
+			}
+		}
+		return false
+	}
+	return []func(a *App) error{
+		func(a *App) error {
+			d = a.openPath(file)
+			if d.fmtClean == 0 || d.fmtClean == 2 {
+				a.formatStatus(d) // starts the background check
+				return errWait
+			}
+			return expect(a.formatStatus(d) == "Format on Save" && menuChecked(a), "format status %q, fmtClean %d, menu checked %v", a.formatStatus(d), d.fmtClean, menuChecked(a))
+		},
+		func(a *App) error {
+			setText(messy)
+			a.run("save", nil)
+			data, _ := os.ReadFile(file)
+			return expect(string(data) == clean && d.M.Buf.Text("\n") == clean && !d.Dirty(), "format on save: disk %q, buffer %q", data, d.M.Buf.Text("\n"))
+		},
+		func(a *App) error {
+			a.run("undo", nil)
+			if err := expect(d.M.Buf.Text("\n") == messy, "one undo should bring back the unformatted text: %q", d.M.Buf.Text("\n")); err != nil {
+				return err
+			}
+			a.run("save_without_formatting", nil)
+			data, _ := os.ReadFile(file)
+			return expect(string(data) == messy && !d.fmtSkip, "save without formatting wrote %q", data)
+		},
+		func(a *App) error {
+			a.run("toggle_format_on_save_file", nil)
+			setText(messy + "\n")
+			a.run("save", nil)
+			data, _ := os.ReadFile(file)
+			off := string(data) == messy+"\n" && a.formatStatus(d) == "Format on Save: Off"
+			a.run("toggle_format_on_save_file", nil)
+			return expect(off && !d.fmtOff, "off for this file: disk %q", data)
+		},
+		func(a *App) error {
+			a.run("toggle_format_on_save", nil)
+			off := !a.set.Bool("format_on_save") && !a.formatOnSaveEnabled(d) && !menuChecked(a)
+			a.run("toggle_format_on_save", nil)
+			return expect(off && a.set.Bool("format_on_save"), "the Format on Save menu switch")
+		},
+		func(a *App) error {
+			a.run("format_document", nil)
+			return expect(d.M.Buf.Text("\n") == clean && a.keymap.KeysFor("save_without_formatting", nil) == "⌘K ⇧⌘S", "format document: %q, keys %q", d.M.Buf.Text("\n"), a.keymap.KeysFor("save_without_formatting", nil))
+		},
+	}
 }
 
 func firstCaption(items []QuickItem) string {

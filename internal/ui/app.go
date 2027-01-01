@@ -720,11 +720,16 @@ func (a *App) save(d *Doc, then func()) {
 		return
 	}
 	a.py.event("on_pre_save", d, nil, nil)
+	note := a.formatOnSave(d)
 	if err := d.Save(a.set); err != nil {
 		go platform.Message("Unable to save "+tildify(d.Path), err.Error())
 		return
 	}
-	a.setStatus("Saved "+tildify(d.Path), 2*time.Second)
+	if note != "" {
+		a.setStatus("Saved "+tildify(d.Path)+note, 6*time.Second)
+	} else {
+		a.setStatus("Saved "+tildify(d.Path), 2*time.Second)
+	}
 	a.py.event("on_post_save", d, nil, nil)
 	if d.gitBaseAt.IsZero() {
 		a.loadGitBase(d)

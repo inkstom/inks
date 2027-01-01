@@ -21,6 +21,7 @@ type menuItem struct {
 	disabled bool
 	sub      []menuItem
 	sep      bool
+	checked  bool
 }
 
 var sep = menuItem{sep: true}
@@ -114,6 +115,7 @@ func (a *App) menuSpec() []menuItem {
 			cmdItem("Save", "save"),
 			cmdItem("Save As…", "prompt_save_as"),
 			cmdItem("Save All", "save_all"),
+			cmdItem("Save Without Formatting", "save_without_formatting"),
 			sep,
 			cmdItem("Reveal in Finder", "reveal_in_finder"),
 			cmdItem("Revert File", "revert_file"),
@@ -186,6 +188,10 @@ func (a *App) menuSpec() []menuItem {
 				cmdItem("Quote", "markdown_quote"),
 			),
 			cmdItem("Filter Through Command…", "filter_through_command"),
+			sep,
+			cmdItem("Format Document", "format_document"),
+			cmdItem("Format Selection", "format_selection"),
+			menuItem{title: "Format on Save", cmd: "toggle_format_on_save", checked: a.set.Bool("format_on_save")},
 		),
 		subMenu("Selection",
 			cmdItem("Split into Lines", "split_selection_into_lines"),
@@ -326,7 +332,7 @@ func (a *App) installMenu() {
 				out = append(out, macmenu.Item{Sep: true})
 				continue
 			}
-			m := macmenu.Item{Title: it.title, Role: it.role, Selector: it.sel, Disabled: it.disabled}
+			m := macmenu.Item{Title: it.title, Role: it.role, Selector: it.sel, Disabled: it.disabled, Checked: it.checked}
 			k := it.key
 			if it.cmd != "" {
 				actions = append(actions, it)

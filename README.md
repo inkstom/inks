@@ -205,6 +205,43 @@ Built in: Go (build, run, test), Terraform (validate, fmt check, plan), Python, 
 
 `cmd` can use `$file`, `$file_path`, `$file_name`, `$file_base_name` and `$folder`. `syntax` or `ext` limits a build to some files. `needs` names a file that must exist in the folder or a parent folder, and the build runs there.
 
+## Format on save
+
+Saving a Go or Terraform file runs `gofmt` (or `goimports` when it's installed) or `terraform fmt`. Other languages have formatters too, but they're off until you turn them on:
+
+| Syntax | Formatter |
+| --- | --- |
+| Go | `goimports`, else `gofmt` |
+| Terraform / HCL | `terraform fmt -` |
+| Python | `ruff format`, else `black` |
+| JavaScript, TypeScript, JSON, CSS, SCSS, Markdown, YAML | `prettier`, only in a project with a Prettier config file (`.prettierrc`, `prettier.config.js`…) |
+| Shell | `shfmt` |
+
+```jsonc
+"format_on_save": true,                                // the master switch
+"format_on_save_syntaxes": { "Python": true },         // merged with the defaults: Go and Terraform on
+"format_on_save_only_if_clean": true,
+"formatters": [
+  { "syntax": ["Python"], "cmd": "black -q -", "needs": ["pyproject.toml"] },
+  { "syntax": ["Go"], "cmd": "" }                       // "" turns a formatter off
+]
+```
+
+A formatter reads the file on standard input and writes it to standard output; `$file` is the file's path. It runs with your login shell's PATH, in the file's folder, or where a `needs` file was found. Your formatters come before the built-in ones.
+
+**Only if clean.** With `format_on_save_only_if_clean` (the default), a file is formatted on save only if it was already formatted when inks opened it, or is new. Someone else's unformatted repository isn't reformatted behind your back. **Format Document** formats a file anyway and opts it in for the rest of the session.
+
+**It never blocks a save.** If the formatter is missing, fails, takes more than 3 seconds or prints nothing, the file is saved as it is and the status bar says why. Formatting is one undo step (⌘Z takes it back), and it changes only the lines that differ, so the caret and selections stay on the same code and the view doesn't scroll.
+
+**Turning it off:**
+
+- **Edit › Format on Save** (a checkmark) or **Edit: Toggle Format on Save** in the Command Palette turns it off everywhere.
+- The status bar shows **Format on Save** when saving the current file will format it (**Format on Save: Off** when it won't). Click it to turn formatting off for this file until inks quits.
+- **File › Save Without Formatting** (⌘K ⇧⌘S) saves once without formatting.
+- `.inks-settings` in a project folder's root can turn it off for that project, entirely (`"format_on_save": false`) or per syntax (`"format_on_save_syntaxes": { "Go": false }`). It can't turn formatting on or add formatters, so a cloned repository can't make inks run anything.
+
+**Edit › Format Document** and **Format Selection** run the formatter whatever the switches say. Format Selection formats the selected lines (the whole file when nothing is selected), which works for formatters that accept fragments, like `gofmt` and `terraform fmt`.
+
 ## Settings and key bindings
 
 **inks › Settings (⌘,)** opens the defaults as a read-only reference beside your `Preferences.inks-settings`:
