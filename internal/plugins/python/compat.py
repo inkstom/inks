@@ -13,6 +13,12 @@ LEGACY_RESOURCE_PREFIX = '.sublime-'
 RESOURCE_PREFIX = '.inks-'
 PACKAGE_ARCHIVE_EXTS = ('.inks-package', '.sublime-package')
 
+# Defaults under package settings: popups highlight code with Pygments, as
+# inks has no scratch views to highlight code in.
+SETTINGS_DEFAULTS = {
+    'Preferences': {'mdpopups.use_sublime_highlighter': False},
+}
+
 
 def install_module_aliases():
     for legacy, own in LEGACY_MODULES.items():
@@ -35,3 +41,8 @@ def archive_package_name(filename):
         if filename.endswith(ext):
             return filename[:-len(ext)]
     return None
+
+
+def settings_defaults(name):
+    base = name.rsplit('.', 1)[0]
+    return dict(SETTINGS_DEFAULTS.get(base, {}))

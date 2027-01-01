@@ -20,9 +20,11 @@ var docIDs atomic.Int64
 func nextDocID() int { return int(docIDs.Add(1)) }
 
 type regionSet struct {
-	ranges []buffer.Range
-	scope  string
-	flags  int
+	ranges      []buffer.Range
+	scope       string
+	flags       int
+	icon        string   // a gutter mark when set
+	annotations []string // text after the end of each range's line
 }
 
 type phantom struct {

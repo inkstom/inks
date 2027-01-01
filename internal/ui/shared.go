@@ -203,6 +203,7 @@ func (s *Shared) findOpen(path string) (*App, *Doc) {
 
 // windowClosed forgets a window once it is gone.
 func (s *Shared) windowClosed(a *App) {
+	s.py.windowEvent("on_pre_close_window", a)
 	for i, w := range s.windows {
 		if w == a {
 			s.windows = append(s.windows[:i], s.windows[i+1:]...)

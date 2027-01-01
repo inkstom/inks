@@ -584,8 +584,12 @@ func (a *App) gotoDefinition() {
 	if d == nil {
 		return
 	}
+	// A Markdown link under the caret wins over a language server.
 	r := d.M.MainSel()
 	if r.Empty() && a.followLinkAt(d, r.Head) {
+		return
+	}
+	if a.lspRun("lsp_symbol_definition", d, nil) {
 		return
 	}
 	s, e := r.Start(), r.End()

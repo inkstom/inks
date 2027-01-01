@@ -62,3 +62,19 @@ func TestExtractUnwrapsFolder(t *testing.T) {
 		t.Fatal("zip slip not refused")
 	}
 }
+
+func TestPickLibrary(t *testing.T) {
+	rels := parseLibraries([]byte(`{"libraries_cache": {"r": [{"name": "Foo_Bar", "releases": [
+		{"version": "2", "url": "https://x/foo-2.whl", "sublime_text": "*", "platforms": ["*"], "python_versions": ["3.13", "3.14"]},
+		{"version": "1", "url": "https://x/foo-1.whl", "sublime_text": "*", "platforms": ["*"], "python_versions": ["3.8"]},
+		{"version": "9", "url": "https://x/foo-9.whl", "sublime_text": "*", "platforms": ["windows"], "python_versions": ["3.13"]}]}]}}`))["foo-bar"]
+	for py, want := range map[string]string{"3.15": "2", "3.13": "2", "3.12": "1", "3.3": ""} {
+		got := ""
+		if r := pickLibrary(rels, py); r != nil {
+			got = r.Version
+		}
+		if got != want {
+			t.Errorf("python %s: got %q, want %q", py, got, want)
+		}
+	}
+}

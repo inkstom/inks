@@ -465,6 +465,7 @@ func (a *App) registerCommands() {
 
 	a.registerPackageCommands(reg)
 	a.registerClassicCommands(reg, text)
+	a.registerLSPCommands(reg)
 	tx("sort_lines_case_sensitive", "Text: Sort Lines (Case Sensitive)", func(t string) (string, error) { return texttools.SortLines(t, "case", false, 0, ""), nil })
 
 	// Folding, bookmarks, jumps, macros
@@ -686,7 +687,21 @@ func (a *App) registerCommands() {
 			a.chrome = theme.ChromeFor(a.scheme)
 		}
 	})
-	reg("edit_settings", "Preferences: Settings", func(map[string]any) {
+	reg("edit_settings", "Preferences: Settings", func(args map[string]any) {
+		// A package's settings: its defaults beside the user's copy.
+		if base, _ := args["base_file"].(string); base != "" {
+			base = strings.Replace(base, "${packages}", packagesDir(), 1)
+			if d := a.openPath(base); d != nil {
+				d.M.ReadOnly = true
+			}
+			user := filepath.Join(settings.UserDir(), filepath.Base(base))
+			_, missing := os.Stat(user)
+			if d := a.openPath(user); d != nil && missing != nil {
+				def, _ := args["default"].(string)
+				d.M.Buf.Apply([]buffer.Edit{{Text: strings.Replace(def, "$0", "", 1)}}, nil, buffer.ApplyOptions{})
+			}
+			return
+		}
 		d := a.newDoc(settings.DefaultText, "")
 		d.Name = "Default settings (read-only reference)"
 		d.Scratch = true

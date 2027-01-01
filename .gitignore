@@ -4,3 +4,4 @@ dist/
 build-resources/icon.iconset/
 
 .DS_Store
+__pycache__/

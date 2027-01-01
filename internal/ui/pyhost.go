@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -40,6 +41,7 @@ type PyHost struct {
 	cmd     *exec.Cmd
 	stdin   io.WriteCloser
 	wmu     sync.Mutex
+	inAPI   atomic.Int64 // rid of the API call being answered
 	seq     int
 	pmu     sync.Mutex
 	pending map[int]func(json.RawMessage, error)
@@ -58,6 +60,14 @@ type PyHost struct {
 	lastActive *Doc
 	lastSel    string
 	notified   map[*Doc]int // doc → version sent with on_modified
+
+	// Language server support (lsp.go).
+	watched    map[*Doc]bool
+	changes    map[*Doc][]any
+	hoverDoc   *Doc
+	hoverPos   buffer.Pos
+	hoverTimer *time.Timer
+	lspSaving  map[*Doc]func()
 }
 
 func newPyHost(s *Shared) *PyHost {
@@ -122,6 +132,11 @@ func (h *PyHost) start() {
 		return
 	}
 	cmd := exec.Command(py, "-u", script)
+	if sh := os.Getenv("SHELL"); sh != "" && os.Getenv("INKS_SELFTEST") == "" {
+		// Through a login shell, so plugins (language servers) find the
+		// tools on the user's PATH even when inks starts from the Dock.
+		cmd = exec.Command(sh, "-l", "-c", `exec "$0" -u "$1"`, py, script)
+	}
 	cmd.Env = append(os.Environ(), "PYTHONIOENCODING=utf-8", "PYTHONDONTWRITEBYTECODE=1")
 	cmd.Dir = settings.DataDir()
 	stdin, _ := cmd.StdinPipe()
@@ -138,6 +153,9 @@ func (h *PyHost) start() {
 	go func() {
 		err := cmd.Wait()
 		a.Do(func() {
+			if h.cmd != cmd {
+				return // an earlier host, already replaced
+			}
 			h.ready = false
 			h.started = false
 			if err != nil {
@@ -147,10 +165,14 @@ func (h *PyHost) start() {
 	}()
 }
 
+// stop lets plugins clean up (on_exit: language servers are stopped), then
+// ends the host.
 func (h *PyHost) stop() {
 	if h.cmd != nil && h.cmd.Process != nil {
+		p := h.cmd.Process
+		h.send(map[string]any{"method": "exit"})
 		_ = h.stdin.Close()
-		_ = h.cmd.Process.Kill()
+		time.AfterFunc(2*time.Second, func() { _ = p.Kill() })
 	}
 	h.ready, h.started = false, false
 }
@@ -181,7 +203,11 @@ func (h *PyHost) request(method string, params map[string]any, done func(json.Ra
 		h.pending[id] = func(json.RawMessage, error) {}
 	}
 	h.pmu.Unlock()
-	h.send(map[string]any{"id": id, "method": method, "params": params})
+	msg := map[string]any{"id": id, "method": method, "params": params}
+	if rid := h.inAPI.Load(); rid != 0 {
+		msg["nested"] = rid // caused by that API call: the host runs it right away
+	}
+	h.send(msg)
 }
 
 type hostMsg struct {
@@ -221,7 +247,9 @@ func (h *PyHost) read(r io.Reader) {
 		case m.RID != nil && m.Method != "":
 			// API call: answer between frames under the app lock.
 			a.mu.Lock()
+			h.inAPI.Store(int64(*m.RID))
 			res, err := h.safeAPI(m.Method, m.Params)
+			h.inAPI.Store(0)
 			a.mu.Unlock()
 			if err != nil {
 				h.send(map[string]any{"rid": *m.RID, "error": err.Error()})
@@ -365,6 +393,7 @@ func (h *PyHost) runCommand(name string, args map[string]any, d *Doc) bool {
 	if !ok {
 		return false
 	}
+	h.flushTextChanges()
 	if args == nil {
 		args = map[string]any{}
 	}
@@ -402,6 +431,9 @@ func (h *PyHost) event(name string, d *Doc, args []any, done func(json.RawMessag
 		}
 		return
 	}
+	if name != "on_text_changed" {
+		h.flushTextChanges()
+	}
 	params := map[string]any{"name": name, "window": h.s.activeID(), "args": args}
 	if d != nil {
 		params["view"] = d.ID
@@ -424,6 +456,7 @@ func (h *PyHost) afterFrame(a *App) {
 	if !h.ready {
 		return
 	}
+	h.sendTextChanges(a)
 	d := a.doc()
 	if d != h.lastActive {
 		if h.lastActive != nil && a.isOpen(h.lastActive) {
@@ -715,6 +748,9 @@ func (h *PyHost) api(method string, p map[string]any) (any, error) {
 			return nil, err
 		}
 	}
+	if res, ok, err := h.lspAPI(a, d, method, p); ok {
+		return res, err
+	}
 	clampPt := func(n int) int { return min(max(n, 0), d.size()) }
 	switch method {
 	// ---- application
@@ -735,12 +771,12 @@ func (h *PyHost) api(method string, p map[string]any) (any, error) {
 	case "ok_cancel_dialog":
 		// Dialogs block the host until answered, as plugins expect.
 		a.mu.Unlock()
-		r := platform.Ask(pStr(p, "text"), "", []string{"Cancel", orStr(pStr(p, "ok_title"), "OK")}, 1, 0)
+		r := platformAsk(pStr(p, "text"), "", []string{"Cancel", orStr(pStr(p, "ok_title"), "OK")}, 1, 0)
 		a.mu.Lock()
 		return r == 1, nil
 	case "yes_no_cancel_dialog":
 		a.mu.Unlock()
-		r := platform.Ask(pStr(p, "text"), "", []string{"Cancel", orStr(pStr(p, "no_title"), "No"), orStr(pStr(p, "yes_title"), "Yes")}, 2, 0)
+		r := platformAsk(pStr(p, "text"), "", []string{"Cancel", orStr(pStr(p, "no_title"), "No"), orStr(pStr(p, "yes_title"), "Yes")}, 2, 0)
 		a.mu.Lock()
 		return []int{0, 2, 1}[r], nil // DIALOG_CANCEL=0, YES=1, NO=2
 	case "set_clipboard":
@@ -1675,6 +1711,9 @@ func packagesDir() string { return filepath.Join(settings.DataDir(), "Packages")
 
 // findResources returns "Packages/<pkg>/<file>" paths whose name matches pattern.
 func findResources(pattern string) []string {
+	if pattern == "" {
+		pattern = "*" // every resource, as libraries listing a folder expect
+	}
 	var out []string
 	root := packagesDir()
 	_ = filepath.WalkDir(root, func(p string, e os.DirEntry, err error) error {

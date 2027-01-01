@@ -22,6 +22,7 @@ import (
 type completion struct {
 	label, apply, detail string
 	snippet              bool
+	command, keepPrefix  bool // apply is "command {args}" to run (plugin completions)
 	score                float64
 }
 
@@ -73,6 +74,13 @@ func (c *Completer) afterType(d *Doc, typed string) {
 		return
 	}
 	r, _ := utf8.DecodeLastRuneInString(typed)
+	if typed != "" && isTrigger(d, typed) {
+		c.doc, c.prefix = nil, ""
+		c.plugin = nil
+		c.queryPlugins(d, "")
+		c.doc, c.ver = d, d.M.Buf.Version()
+		return
+	}
 	if typed == "" || !isWordRune(r) {
 		c.hide()
 		return
@@ -80,12 +88,26 @@ func (c *Completer) afterType(d *Doc, typed string) {
 	c.refresh(d)
 }
 
+// isTrigger reports whether typed ends with a character listed in the
+// view's "auto_complete_triggers" (language servers set these, e.g. ".").
+func isTrigger(d *Doc, typed string) bool {
+	list, _ := d.overrides["auto_complete_triggers"].([]any)
+	for _, t := range list {
+		if m, ok := t.(map[string]any); ok {
+			if chars, _ := m["characters"].(string); chars != "" && strings.ContainsAny(typed[len(typed)-1:], chars) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (c *Completer) refresh(d *Doc) {
 	if c.wikiComplete(d) {
 		return
 	}
 	prefix := prefixAt(d)
-	if utf8.RuneCountInString(prefix) < max(1, c.a.set.Int("auto_complete_min_chars")) {
+	if utf8.RuneCountInString(prefix) < max(1, c.a.set.Int("auto_complete_min_chars")) && !(c.doc == d && c.prefix == "" && len(c.plugin) > 0) {
 		c.hide()
 		return
 	}
@@ -115,7 +137,8 @@ func (c *Completer) queryPlugins(d *Doc, prefix string) {
 		var r struct {
 			Items []struct {
 				Label, Apply, Detail string
-				Snippet              bool
+				Snippet, Command     bool
+				KeepPrefix           bool `json:"keep_prefix"`
 			}
 		}
 		if raw == nil || json.Unmarshal(raw, &r) != nil || c.doc != d {
@@ -123,9 +146,10 @@ func (c *Completer) queryPlugins(d *Doc, prefix string) {
 		}
 		c.plugin = nil
 		for _, it := range r.Items {
-			c.plugin = append(c.plugin, completion{label: it.Label, apply: it.Apply, detail: it.Detail, snippet: it.Snippet})
+			c.plugin = append(c.plugin, completion{label: it.Label, apply: it.Apply, detail: it.Detail, snippet: it.Snippet, command: it.Command, keepPrefix: it.KeepPrefix})
 		}
 		if c.doc == d && c.ver == d.M.Buf.Version() {
+			c.prefix = prefixAt(d)
 			c.rank()
 		}
 	})
@@ -226,6 +250,23 @@ func (c *Completer) accept() {
 		return
 	}
 	it := c.items[c.index]
+	if it.command {
+		// The command inserts the completion; the typed prefix goes first
+		// unless the completion replaces it itself.
+		c.hide()
+		if !it.keepPrefix && c.prefix != "" {
+			var edits []buffer.Edit
+			for _, r := range d.M.Sels {
+				if h := r.Head; strings.HasSuffix(d.M.Buf.Line(h.Line)[:h.Col], c.prefix) {
+					edits = append(edits, buffer.Edit{Start: buffer.Pos{Line: h.Line, Col: h.Col - len(c.prefix)}, End: h})
+				}
+			}
+			d.M.SetSels(d.M.Buf.Apply(edits, d.M.Sels, buffer.ApplyOptions{Kind: "complete"}), d.M.Main)
+		}
+		name, args := decodeCompletionCommand(it.apply)
+		c.a.runFromPlugin(name, args, d)
+		return
+	}
 	if it.snippet && strings.Contains(it.apply, "$") {
 		c.hide()
 		c.a.insertSnippet(d, it.apply, c.prefix)
