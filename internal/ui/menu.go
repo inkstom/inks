@@ -73,6 +73,7 @@ func (a *App) menuSpec() []menuItem {
 	return []menuItem{
 		subMenu("inks",
 			menuItem{title: "About inks", sel: "orderFrontStandardAboutPanel:"},
+			cmdItem("Check for Updates…", "check_for_updates"),
 			sep,
 			cmdItem("Settings…", "edit_settings"),
 			cmdItem("Key Bindings", "edit_keybindings"),

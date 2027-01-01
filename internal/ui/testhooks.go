@@ -21,6 +21,7 @@ import (
 	"inks/internal/macmenu"
 	"inks/internal/remote"
 	"inks/internal/settings"
+	"inks/internal/update"
 )
 
 // Snapshot renders the current UI off-screen into a PNG.
@@ -853,6 +854,31 @@ func SelfTest(dir string) *TestHooks {
 			}
 			return nil
 		},
+		// Update notice (unrun so far: added while the Mac was locked).
+		func(a *App) error {
+			if err := expect(a.commands["check_for_updates"] != nil && a.commands["update_options"] != nil, "update commands missing"); err != nil {
+				return err
+			}
+			a.newRelease = &update.Release{Tag: "v99.0.0", Page: "https://github.com/inkstom/inks/releases/tag/v99.0.0"}
+			text, cmd := a.updateItem()
+			if err := expect(text == "inks 99.0.0 available" && cmd == "update_options", "status bar notice: %q %q", text, cmd); err != nil {
+				return err
+			}
+			a.run("update_options", nil)
+			return expect(a.quick.visible, "update choices not shown")
+		},
+		func(a *App) error {
+			if len(a.quick.items) == 0 {
+				return errWait
+			}
+			var got []string
+			for _, it := range a.quick.items {
+				got = append(got, it.Caption)
+			}
+			a.quick.cancel()
+			a.newRelease = nil
+			return expect(strings.Join(got, "|") == "Install inks 99.0.0 and Relaunch|Release Notes|Skip This Version", "update choices: %q", got)
+		},
 		func(a *App) error {
 			// The dump runs on the main thread, which waits on frames: do it
 			// outside the frame and poll.
@@ -869,7 +895,7 @@ func SelfTest(dir string) *TestHooks {
 			if os.Getenv("INKS_DUMP_MENU") != "" {
 				fmt.Print(dump)
 			}
-			return expect(strings.Contains(dump, "Find in Files… [⇧⌘f]") && strings.Contains(dump, "Quit inks [⌘q]") && strings.Contains(dump, "Open Recent"), "native menu missing items:\n%s", dump)
+			return expect(strings.Contains(dump, "Find in Files… [⇧⌘f]") && strings.Contains(dump, "Quit inks [⌘q]") && strings.Contains(dump, "Open Recent") && strings.Contains(dump, "Check for Updates…"), "native menu missing items:\n%s", dump)
 		},
 	}}
 }

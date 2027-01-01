@@ -49,6 +49,9 @@ const DefaultText = `// inks default settings. Put your changes in the User sett
 	"trim_trailing_white_space_on_save": false,
 	"ensure_newline_at_eof_on_save": false,
 	"hot_exit": true,
+	// Look for a newer inks on GitHub at launch and once a day (inks › Check
+	// for Updates… works either way). Nothing about you is sent.
+	"update_check": true,
 	"show_side_bar": true,
 	// Selecting text marks its other matches: filled when the case matches,
 	// outlined when only the case differs (false: exact case only).
