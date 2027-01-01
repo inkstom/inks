@@ -150,40 +150,5 @@ func replaceAll(n, m, offA, offB int) []Op {
 
 // Marks classifies each line of b against a.
 func Marks(a, b []string) []Mark {
-	marks := make([]Mark, len(b))
-	ops := Diff(a, b, 4000)
-	for i := 0; i < len(ops); {
-		if ops[i].Kind == '=' {
-			i++
-			continue
-		}
-		// A run of deletions and insertions.
-		dels, ins := 0, []int{}
-		at := ops[i].B
-		for i < len(ops) && ops[i].Kind != '=' {
-			if ops[i].Kind == '-' {
-				dels++
-			} else {
-				ins = append(ins, ops[i].B)
-			}
-			i++
-		}
-		for k, line := range ins {
-			if k < dels {
-				marks[line] = Modified
-			} else {
-				marks[line] = Added
-			}
-		}
-		if len(ins) == 0 && dels > 0 {
-			if at < len(marks) {
-				if marks[at] == None {
-					marks[at] = Deleted
-				}
-			} else if len(marks) > 0 && marks[len(marks)-1] == None {
-				marks[len(marks)-1] = Deleted
-			}
-		}
-	}
-	return marks
+	return MarksFor(Hunks(Diff(a, b, 4000)), len(b))
 }
