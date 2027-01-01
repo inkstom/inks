@@ -8,8 +8,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/alecthomas/chroma/v2"
-	"github.com/alecthomas/chroma/v2/lexers"
+	"github.com/alecthomas/chroma/v3"
+	"github.com/alecthomas/chroma/v3/lexers"
 )
 
 // PlainText is the name used when no lexer applies.
@@ -24,7 +24,7 @@ type Span struct {
 // Names lists every available language.
 func Names() []string {
 	names := []string{PlainText}
-	for _, l := range lexers.GlobalLexerRegistry.Lexers {
+	for _, l := range lexers.GlobalLexerRegistry.All() {
 		names = append(names, l.Config().Name)
 	}
 	sort.Slice(names[1:], func(i, j int) bool { return strings.ToLower(names[i+1]) < strings.ToLower(names[j+1]) })
@@ -147,12 +147,13 @@ func Highlight(lang, text string) [][]Span {
 		return out
 	}
 	lexer = chroma.Coalesce(lexer)
-	it, err := lexer.Tokenise(&chroma.TokeniseOptions{State: "root", EnsureLF: true}, text)
+	// v3 defaults to the "root" state with EnsureLF.
+	tokens, err := lexer.Tokenise(text)
 	if err != nil {
 		return out
 	}
 	line, col := 0, 0
-	for tok := it(); tok != chroma.EOF; tok = it() {
+	for tok := range tokens {
 		role := roleFor(tok.Type)
 		v := tok.Value
 		for len(v) > 0 && line < lines {
