@@ -311,6 +311,100 @@ func SelfTest(dir string) *TestHooks {
 			br := a.gitBranchFor(a.doc())
 			return expect(br != "" && !onDisk, "git status: branch %q, status %v", br, a.git.status)
 		},
+		// Blame, Open Changes and hunk actions on the same file.
+		// NOTE: added without a GUI run; not yet run by make selftest.
+		func(a *App) error {
+			d := a.doc()
+			d.M.SetSels([]buffer.Range{buffer.Cursor(buffer.Pos{})}, 0)
+			d.blink = time.Now().Add(-time.Second)
+			c, ok := a.blameAt(d, 0)
+			if !ok {
+				return errWait
+			}
+			nc, ok2 := a.blameAt(d, 1)
+			return expect(c.Author == "t" && c.Summary == "x" && ok2 && nc.Uncommitted(), "blame: %+v / %+v", c, nc)
+		},
+		func(a *App) error {
+			// Drawn once the caret rests.
+			if d := a.doc(); d.gx.blameRect.Empty() {
+				d.blink = time.Now().Add(-time.Second)
+				return errWait
+			}
+			return nil
+		},
+		func(a *App) error {
+			a.stageChange(a.doc(), 3) // the added "new" line
+			return nil
+		},
+		func(a *App) error {
+			out, _ := git(dir+"/repo", "diff", "--cached")
+			if !strings.Contains(out, "+new") {
+				return errWait
+			}
+			return expect(!strings.Contains(out, "TWO"), "staged more than the change:\n%s", out)
+		},
+		func(a *App) error {
+			d := a.doc()
+			a.revertChange(d, 1)
+			if d.M.Buf.Line(1) != "two" {
+				return fmt.Errorf("revert change: %q", d.M.Buf.Line(1))
+			}
+			a.run("undo", nil)
+			return expect(d.M.Buf.Line(1) == "TWO", "undo revert: %q", d.M.Buf.Line(1))
+		},
+		func(a *App) error {
+			d := a.doc()
+			a.run("git_open_changes", nil)
+			r := a.doc()
+			if r == d || r.gx.diff == nil || len(a.groups) != 2 {
+				return fmt.Errorf("open changes: %d groups, diff view %v", len(a.groups), r.gx.diff != nil)
+			}
+			l := r.gx.diff.peer
+			ok := l.M.Buf.LineCount() == r.M.Buf.LineCount() && l.M.Buf.Line(1) == "two" && r.M.Buf.Line(1) == "TWO" &&
+				l.M.Buf.Line(3) == "" && r.M.Buf.Line(3) == "new" && r.M.MainSel().Head.Line == 1 && r.M.ReadOnly && l.M.ReadOnly
+			a.run("git_next_change", nil)
+			next := r.M.MainSel().Head.Line
+			a.closeDocs([]*Doc{l, r})
+			a.setLayout("single")
+			a.activate(d)
+			return expect(ok && next == 3, "open changes: left %q right %q next %d", l.M.Buf.Text("\n"), r.M.Buf.Text("\n"), next)
+		},
+		func(a *App) error {
+			a.showCommit(a.doc(), 0)
+			return nil
+		},
+		func(a *App) error {
+			c := a.doc()
+			if !strings.HasPrefix(c.Name, "commit ") {
+				return errWait
+			}
+			ok := c.M.ReadOnly && strings.Contains(c.M.Buf.Text("\n"), "+one")
+			a.closeDoc(a.active, nil)
+			return expect(ok, "show commit: %q", c.M.Buf.Text("\n"))
+		},
+		func(a *App) error {
+			a.run("git_stage_file", nil) // saves first
+			return nil
+		},
+		func(a *App) error {
+			out, _ := git(dir+"/repo", "diff", "--cached")
+			if !strings.Contains(out, "+TWO") {
+				return errWait
+			}
+			return expect(!a.doc().Dirty(), "stage file left unsaved changes")
+		},
+		func(a *App) error {
+			a.run("git_toggle_inline_blame", nil)
+			off := !a.set.Bool("git_blame_inline")
+			a.run("git_toggle_inline_blame", nil)
+			return expect(off && a.set.Bool("git_blame_inline"), "toggle inline blame")
+		},
+		func(a *App) error {
+			// Outside a repository the git commands only say so.
+			d := a.openPath(dir + "/a.tf")
+			a.run("git_open_changes", nil)
+			return expect(a.doc() == d && len(a.groups) == 1 && strings.Contains(a.status, "Not in a git repository"), "outside a repo: %q", a.status)
+		},
 		func(a *App) error {
 			// Word wrap: a long line takes several rows; ↓ moves by row.
 			d := a.newDoc("short\n"+strings.Repeat("wrap me please ", 40)+"\nend", "")

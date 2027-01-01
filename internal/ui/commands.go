@@ -718,6 +718,7 @@ func (a *App) registerCommands() {
 		return a.filterThrough(cmd, t)
 	})
 	a.registerFormatCommands(reg)
+	a.registerGitCommands()
 }
 
 func titleCase(s string) string {

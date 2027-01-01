@@ -39,6 +39,8 @@ const DefaultText = `// inks default settings. Put your changes in the User sett
 	// in the status bar.
 	"git_gutter": true,
 	"show_git_status": true,
+	// The caret line's author, date and commit summary, after a short pause.
+	"git_blame_inline": true,
 	// Suggest words and plugin completions while typing.
 	"auto_complete": true,
 	"auto_complete_min_chars": 2,

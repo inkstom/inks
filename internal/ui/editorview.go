@@ -245,6 +245,7 @@ func (a *App) layoutEditor(gtx layout.Context, d *Doc) layout.Dimensions {
 			paint(image.Rect(x0, r.y, x1, r.y+g.lineH), eol)
 		}
 	}
+	a.drawDiffRows(gtx, d, g, vis, tx)
 	// Other places with the selected text: filled when the case matches,
 	// outlined when only the case differs.
 	if oc := a.selectionMatches(d); oc != nil && len(oc.list) > 1 {
@@ -295,6 +296,7 @@ func (a *App) layoutEditor(gtx layout.Context, d *Doc) layout.Dimensions {
 		a.drawRow(gtx, d, r, tx, r.y+baseline, g)
 	}
 	a.drawPhantoms(gtx, d, vis, tx, baseline, g)
+	a.drawInlineBlame(gtx, d, vis, tx, baseline, g)
 	// Fold markers after the header line of each fold.
 	if len(d.folds) > 0 {
 		d.foldMarks = d.foldMarks[:0]
@@ -380,7 +382,7 @@ func (a *App) layoutEditor(gtx layout.Context, d *Doc) layout.Dimensions {
 			if r.seg > 0 {
 				continue
 			}
-			n := strconv.Itoa(r.line + 1)
+			n := d.lineLabel(r.line)
 			w := int(float32(len(n)) * g.met.Advance)
 			c := s.Gutter
 			if selLines[r.line] {
@@ -601,7 +603,7 @@ func (a *App) editorPointer(gtx layout.Context, d *Doc, g editorGeom) {
 			d.lastClick = now
 			d.blink = now
 			switch {
-			case d.clickFold(e.Position):
+			case d.clickFold(e.Position), a.gitClick(gtx, d, g, e.Position):
 				d.clicks = 0
 				continue
 			case e.Modifiers.Contain(key.ModCommand):

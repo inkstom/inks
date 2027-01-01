@@ -188,7 +188,13 @@ The first time inks opens a terminal, macOS asks to let it control iTerm2 or Ter
 
 ## Git
 
-In a git repository, the gutter marks lines added, changed or deleted since the last commit. The side bar colors files by status (M, A, U, D), and the status bar shows the branch.
+In a git repository, the gutter marks lines added, changed or deleted since the last commit. The side bar colors files by status (M, A, U, D), and the status bar shows the branch (or `detached <commit>`).
+
+- **Inline blame.** When the caret rests on a line, its author, date and commit summary appear dimmed after the text; changed lines say "Not committed yet". Typing hides it. Click it, or use **Git: Show Commit**, to open the commit's message and diff in a read-only tab. Turn it off with `"git_blame_inline": false` or **Git: Toggle Inline Blame**. Files over 1 MB are not blamed.
+- **Open Changes.** **Git: Open Changes** (also in the tab and side bar right-click menus) shows the last commit and your text side by side in two read-only tabs, with rows lined up, removed lines in red, added ones in green and the changed part of a line brighter. The two sides scroll together.
+- **Changes one at a time.** Click a change mark in the gutter to see the committed text, with **Revert Change** (put it back in the buffer, one undo step) and **Stage Change** (add just that change to the index). **Git: Next Change** (⌥F5) and **Git: Previous Change** (⇧⌥F5) move between changes, here and in Open Changes. **Git: Stage File** saves and runs `git add`; **Git: Revert File** asks, then replaces the text with the committed version (Undo brings yours back).
+
+Outside a repository these commands just say so. Commits, pushes and branches are left to the terminal.
 
 ## Builds
 
@@ -306,7 +312,8 @@ internal/syntax/      language detection and highlighting (chroma)
 internal/theme/       color schemes, including package schemes
 internal/plugins/     the embedded Python plugin host and inks modules
 internal/pkgctl/      package index, install, upgrade
-internal/linediff/    line diffs for the git gutter
+internal/linediff/    line diffs: gutter marks, hunks, side-by-side rows
+internal/gitx/        git blame parsing, hunk patches for staging
 internal/macmenu/     native macOS menu bar (Objective-C)
 internal/settings/    defaults and the user settings file
 internal/update/      update checks, download, checks and in-place install
