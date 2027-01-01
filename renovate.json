@@ -1,0 +1,7 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "CI runs on Linux and can't build internal/ui or cmd/inks (Cocoa), so a passing check doesn't prove a major update compiles. Majors wait for a manual merge after make test on a Mac.",
+  "packageRules": [
+    { "matchUpdateTypes": ["major"], "automerge": false }
+  ]
+}
