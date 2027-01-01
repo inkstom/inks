@@ -1711,6 +1711,9 @@ func packagesDir() string { return filepath.Join(settings.DataDir(), "Packages")
 
 // findResources returns "Packages/<pkg>/<file>" paths whose name matches pattern.
 func findResources(pattern string) []string {
+	if pattern == "" {
+		pattern = "*" // every resource, as libraries listing a folder expect
+	}
 	var out []string
 	root := packagesDir()
 	_ = filepath.WalkDir(root, func(p string, e os.DirEntry, err error) error {

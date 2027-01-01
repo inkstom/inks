@@ -465,24 +465,57 @@ def command_url(cmd, args=None):
 
 
 # ---------------------------------------------------------------------------
-# Selectors (a practical subset: alternatives with ',', descendants with ' ',
-# exclusion with '-')
+# Selectors: alternatives with '|' or ',', exclusion with '-', '&' for both,
+# parentheses, and descendant paths separated by spaces.
+
+_SELECTOR_TOKEN = re.compile(r'\s*([()|,&]|-|[^\s()|,&]+)')
+
 
 def _score_selector(scope_name, selector):
     if not selector or not selector.strip():
         return 1
     scopes = scope_name.split()
+    toks = _SELECTOR_TOKEN.findall(selector)
+    pos = [0]
+
+    def peek():
+        return toks[pos[0]] if pos[0] < len(toks) else None
+
+    def take():
+        pos[0] += 1
+        return toks[pos[0] - 1]
+
+    def expr():
+        v = term()
+        while peek() in ('|', ','):
+            take()
+            v = max(v, term())
+        return v
+
+    def term():
+        v = factor()
+        while peek() in ('-', '&'):
+            op, w = take(), factor()
+            v = (0 if w else v) if op == '-' else (v if w else 0)
+        return v
+
+    def factor():
+        if peek() == '(':
+            take()
+            v = expr()
+            if peek() == ')':
+                take()
+            return v
+        words = []
+        while peek() is not None and peek() not in ('(', ')', '|', ',', '&', '-'):
+            words.append(take())
+        return _match_path(scopes, ' '.join(words))
+
     best = 0
-    for alt in selector.replace('|', ',').split(','):
-        alt = alt.strip()
-        if not alt:
-            continue
-        parts = re.split(r'\s+-\s*|\s*-\s+', alt)
-        positive = parts[0].strip()
-        if any(_match_path(scopes, p.strip()) for p in parts[1:] if p.strip()):
-            continue
-        s = _match_path(scopes, positive)
-        best = max(best, s)
+    while pos[0] < len(toks):  # a stray ')' ends an expression; keep going
+        best = max(best, expr())
+        if peek() is not None:
+            take()
     return best
 
 
@@ -873,6 +906,9 @@ class Edit(object):
 # ---------------------------------------------------------------------------
 # View
 
+_pinned_change_count = {}  # view id -> change count, see change_count
+
+
 class View(object):
     def __init__(self, id):
         self.view_id = id
@@ -997,7 +1033,8 @@ class View(object):
         self._c('view_replace', a=r.begin(), b=r.end(), text=text)
 
     def change_count(self):
-        return self._c('view_change_count')
+        # While text change listeners run, the count those changes produced.
+        return _pinned_change_count.get(self.view_id) or self._c('view_change_count')
 
     def change_id(self):
         return (self.change_count(), 0, 0)

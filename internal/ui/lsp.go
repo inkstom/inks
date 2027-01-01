@@ -55,9 +55,10 @@ func (h *PyHost) lspAPI(a *App, d *Doc, method string, p map[string]any) (res an
 		line := d.M.Buf.Line(row)
 		return d.pt(buffer.Pos{Line: row, Col: byteCol(line, pInt(p, "col"), pStr(p, "unit"))}), true, nil
 	case "settings_get":
-		// LSP formats on save only when inks' format on save switch allows it.
+		// LSP formats on save only when inks' format on save gate allows it
+		// (and, with format_on_save_only_if_clean, once the file is known clean).
 		if pStr(p, "target") == "view" && pStr(p, "key") == "lsp_format_on_save" {
-			if v := h.view(pInt(p, "ident")); v != nil && !a.formatOnSaveEnabled(v) {
+			if v := h.view(pInt(p, "ident")); v != nil && (!a.formatOnSaveEnabled(v) || a.set.Bool("format_on_save_only_if_clean") && v.fmtClean != 1) {
 				return false, true, nil
 			}
 		}
@@ -170,7 +171,7 @@ func (h *PyHost) flushTextChanges() {
 	pending := h.changes
 	h.changes = map[*Doc][]any{}
 	for d, list := range pending {
-		h.event("on_text_changed", d, []any{list}, nil)
+		h.event("on_text_changed", d, []any{list, d.M.Buf.Version()}, nil)
 	}
 }
 

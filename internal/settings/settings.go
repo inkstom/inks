@@ -48,6 +48,10 @@ const DefaultText = `// inks default settings. Put your changes in the User sett
 	"python_path": "",
 	"trim_trailing_white_space_on_save": false,
 	"ensure_newline_at_eof_on_save": false,
+	// Format on save: language servers (LSP's lsp_format_on_save) only
+	// format on save when this is on and the syntax is listed here.
+	"format_on_save": true,
+	"format_on_save_syntaxes": {"Go": true, "Terraform": true},
 	"hot_exit": true,
 	"show_side_bar": true,
 	// Selecting text marks its other matches: filled when the case matches,
@@ -126,6 +130,10 @@ func (s *Settings) Get(key string) any {
 	}
 	return s.defaults[key]
 }
+
+// Layers returns key's user value, then its default (nil when unset), so
+// objects can be merged entry by entry.
+func (s *Settings) Layers(key string) []any { return []any{s.user[key], s.defaults[key]} }
 
 func (s *Settings) Bool(key string) bool {
 	b, _ := s.Get(key).(bool)

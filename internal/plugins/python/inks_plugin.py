@@ -546,17 +546,24 @@ def _text_listeners_for(buffer_id):
     return _text_listeners[buffer_id]
 
 
-def _text_changed(buffer_id, raw):
+def _text_changed(buffer_id, raw, change_count=None):
     changes = [inks.TextChange(inks.HistoricPosition(*c[0:5]), inks.HistoricPosition(*c[5:10]), c[12], c[11], c[10])
                for c in raw]
-    for l in _text_listeners_for(buffer_id):
-        for name in ('on_text_changed', 'on_text_changed_async'):
-            fn = getattr(l, name, None)
-            if fn:
-                try:
-                    fn(changes)
-                except Exception:
-                    traceback.print_exc()
+    # The editor may have moved on since; listeners must see the count these
+    # changes produced, as they would in a synchronous callback.
+    if change_count:
+        inks._pinned_change_count[buffer_id] = change_count
+    try:
+        for l in _text_listeners_for(buffer_id):
+            for name in ('on_text_changed', 'on_text_changed_async'):
+                fn = getattr(l, name, None)
+                if fn:
+                    try:
+                        fn(changes)
+                    except Exception:
+                        traceback.print_exc()
+    finally:
+        inks._pinned_change_count.pop(buffer_id, None)
 
 
 def _completion_json(it):
@@ -644,7 +651,7 @@ def event(name, view=None, window=None, args=None):
         _call_listeners(name, [w])
         return None
     if name == 'on_text_changed':
-        _text_changed(view, args[0] if args else [])
+        _text_changed(view, args[0] if args else [], args[1] if len(args) > 1 else None)
         return None
     if name == 'on_close':
         if view in _view_listeners:

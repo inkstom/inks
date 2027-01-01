@@ -242,6 +242,32 @@ Run it from the console with `view.run_command('insert_date')`, or bind `insert_
 
 **inks › Packages › Install Package…** installs packages from the public package index, along with their dependencies. Packages can add Python commands and event listeners, palette entries (`.inks-commands`), key bindings (`.inks-keymap`, without `context` rules), snippets (`.inks-snippet`) and color schemes (`.inks-color-scheme` or `.tmTheme`). Packages written for the legacy `*.sublime-*` resource names work too.
 
+### Language servers (LSP)
+
+inks runs the [LSP](https://github.com/sublimelsp/LSP) package and its helper packages as they are, so every `LSP-*` server package works without inks knowing about it. Install them with **inks › Packages › Install Package…**: first `LSP`, then a helper per language, such as `LSP-gopls` (Go), `LSP-pyright` (Python), `LSP-yaml` (YAML) or `LSP-terraform` (Terraform). Their Python libraries come along. Some helpers download their server the first time you open a matching file (LSP-terraform fetches terraform-ls; LSP-pyright and LSP-yaml run `npm`, so they need Node.js). LSP-gopls uses `gopls` from your PATH (`brew install gopls`) when you set `"manageGoplsBinary": false` in its settings, or installs it with `go install` otherwise.
+
+A server starts when you open a file it handles, in the background, and stops when inks quits. Where a server is active:
+
+- errors and warnings are underlined and marked in the gutter, and the status bar names the server;
+- resting the pointer on a symbol shows its documentation;
+- completions come from the server;
+- **F12** goes to the definition and **⇧F12** lists references;
+- the Command Palette has the LSP commands: **LSP: Rename Symbol**, **LSP: Format File**, **LSP: Code Action** and more.
+
+Configure LSP with **Preferences: LSP Settings** in the Command Palette, and each server with its own entry (for example **Preferences: LSP-gopls Settings**). Your changes go in `Packages/User/LSP.sublime-settings` and `Packages/User/LSP-gopls.sublime-settings`:
+
+```jsonc
+// LSP.sublime-settings
+{ "lsp_format_on_save": true }
+
+// LSP-gopls.sublime-settings
+{ "command": ["gopls"], "settings": { "manageGoplsBinary": false } }
+```
+
+Format on save through a server also follows inks' own switches: `format_on_save` and the syntaxes in `format_on_save_syntaxes` (Go and Terraform by default). Add `"Python": true` there to format Python on save with a server.
+
+To turn a server off, run **LSP: Disable Language Server Globally** (or **in Project**) from the Command Palette, or set `"enabled": false` in its settings. To turn LSP off entirely, remove the `LSP` package with **Packages › Remove Package…**.
+
 ## Project layout
 
 ```

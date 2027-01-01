@@ -70,6 +70,10 @@ type Doc struct {
 	centerAlways bool         // the next reveal centers the caret
 	foldMarks    []foldMark
 
+	fmtOff   bool // Format on Save turned off for this file, this session
+	fmtSkip  bool // this save is Save Without Formatting
+	fmtClean int8 // 1: formatter-clean as opened, -1: not, 0: unchecked, 2: checking
+
 	rows         *rowLayout
 	wrapOverride *bool
 	mini         *minimapCache
