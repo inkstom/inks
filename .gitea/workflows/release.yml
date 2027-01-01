@@ -16,7 +16,14 @@ jobs:
           go-version-file: go.mod
       - name: Check the tag matches VERSION
         run: test "${{ github.ref_name }}" = "v$(cat VERSION)"
-      - name: Test and build the disk image
+      - name: Test, build, sign and notarize the disk image
+        # Unset variables sign ad hoc and skip notarization (README, Releasing).
+        env:
+          INKS_SIGN_IDENTITY: ${{ vars.INKS_SIGN_IDENTITY }}
+          INKS_SIGN_KEYCHAIN: ${{ vars.INKS_SIGN_KEYCHAIN }}
+          INKS_SIGN_KEYCHAIN_PASSWORD: ${{ secrets.INKS_SIGN_KEYCHAIN_PASSWORD }}
+          INKS_NOTARY_PROFILE: ${{ vars.INKS_NOTARY_PROFILE }}
+          INKS_NOTARY_KEYCHAIN: ${{ vars.INKS_NOTARY_KEYCHAIN }}
         run: make release
       - name: Publish the release
         env:

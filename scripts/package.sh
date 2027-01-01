@@ -1,8 +1,12 @@
 #!/bin/sh
-# Build inks into build/inks.app (macOS), signed ad hoc.
+# Build inks into build/inks.app (macOS) and sign it (scripts/sign.sh).
 set -e
 cd "$(dirname "$0")/.."
 VERSION=$(cat VERSION)
+# Match LSMinimumSystemVersion (Go 1.27 needs macOS 13); cgo otherwise
+# targets the build Mac's own macOS. Flags, not MACOSX_DEPLOYMENT_TARGET,
+# because Go's build cache keys on them.
+export CGO_CFLAGS="-O2 -g -mmacosx-version-min=13.0" CGO_LDFLAGS=-mmacosx-version-min=13.0
 APP=build/inks.app
 go build -trimpath -ldflags "-s -w -X main.version=$VERSION -extldflags=-Wl,-no_warn_duplicate_libraries" -o build/inks ./cmd/inks
 rm -rf "$APP"
@@ -24,8 +28,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>inks</string>
   <key>CFBundleIconFile</key><string>inks.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSAppleEventsUsageDescription</key><string>inks opens folders in iTerm or Terminal and moves files to the Trash with Finder.</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSHumanReadableCopyright</key><string>© 2026 Thomas Inks. Apache License 2.0.</string>
   <key>CFBundleDocumentTypes</key>
@@ -40,9 +45,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-# Ad hoc signature: no developer account needed, but the bundle is sealed,
-# so macOS reports "unidentified developer" rather than "damaged".
-codesign --force --deep --sign - "$APP"
+sh scripts/sign.sh "$APP"
 echo "Built $APP ($(du -sh "$APP" | cut -f1))"
 if pgrep -qf "$(pwd)/$APP/Contents/MacOS/inks"; then
   echo "inks is already running: quit it (⌘Q) before opening, or the old build stays open"

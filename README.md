@@ -6,7 +6,9 @@ A fast, keyboard-driven text editor for code and prose. inks is a native macOS a
 
 Download `inks_<version>_arm64.dmg` from the [releases](https://github.com/inkstom/inks/releases), open it and drag **inks** to Applications.
 
-inks is signed ad hoc, not by an Apple developer account, so the first launch is blocked. Right-click inks in Applications and choose **Open**, or allow it in **System Settings › Privacy & Security**. To skip the check for a copy you built or trust:
+Releases are signed with a Developer ID and notarized by Apple, so inks opens like any other app. It runs on macOS 13 or later.
+
+A copy you build yourself (or a release from before notarization) is signed ad hoc, so its first launch is blocked. Right-click inks in Applications and choose **Open**, or allow it in **System Settings › Privacy & Security**. To skip the check for a copy you built or trust:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/inks.app
@@ -35,7 +37,7 @@ inks starts if it isn't running. A file that doesn't exist yet opens as a new ta
 
 ## Build from source
 
-Requires macOS 12 or later, Go 1.27+, and the Xcode Command Line Tools (`xcode-select --install`). Python 3 is only needed for plugins.
+Requires macOS 13 or later, Go 1.27+, and the Xcode Command Line Tools (`xcode-select --install`). Python 3 is only needed for plugins.
 
 ```bash
 make            # build/inks
@@ -45,6 +47,8 @@ make selftest   # end-to-end checks in a real window
 make app        # build/inks.app
 make dmg        # dist/inks_<version>_<arch>.dmg
 ```
+
+`make app` signs ad hoc with the hardened runtime, the same way releases are signed; see [Releasing](#releasing) to sign with a Developer ID.
 
 ## Essentials
 
@@ -284,20 +288,59 @@ Releases are published on [GitHub](https://github.com/inkstom/inks/releases) fro
    git tag -a v1.0.1 -m "inks 1.0.1" && git push origin v1.0.1
    ```
 
-3. Test and build the disk image, then publish it with the version's changelog section as the release notes:
+3. Test, build, sign and notarize the disk image (one-time setup below), then publish it with the version's changelog section as the release notes:
 
    ```bash
+   export INKS_SIGN_IDENTITY="Developer ID Application: THOMAS MICHAEL INKS (NZB75PW5GN)"
+   export INKS_NOTARY_PROFILE=inks-notary
    make release
    awk '/^## 1.0.1 /{f=1;next} /^## /{f=0} f' CHANGELOG.md > dist/notes.md
    gh release create v1.0.1 --verify-tag --title "inks 1.0.1" --notes-file dist/notes.md dist/inks_1.0.1_arm64.dmg
    ```
+
+### Signing and notarization
+
+`scripts/sign.sh` signs the app with the hardened runtime and [build-resources/inks.entitlements](build-resources/inks.entitlements), then signs the disk image, with a secure timestamp. Its one entitlement, `com.apple.security.automation.apple-events`, lets inks drive iTerm, Terminal and Finder through `osascript`; Gio, cgo and the Python plugin host need no others. `scripts/notarize.sh` (`make notarize`, or the end of `make release`) submits the disk image, prints Apple's log if it's rejected, staples the ticket to the image and checks it with `stapler validate` and `spctl`. One submission covers the image and the app inside it. Stapling changes the image, so take checksums after it.
+
+| Variable | What it does |
+| --- | --- |
+| `INKS_SIGN_IDENTITY` | Signing identity; unset signs ad hoc (`-`) |
+| `INKS_SIGN_KEYCHAIN` | Keychain to find the identity in (default: the search list) |
+| `INKS_SIGN_KEYCHAIN_PASSWORD` | Unlocks `INKS_SIGN_KEYCHAIN` before signing |
+| `INKS_NOTARY_PROFILE` | notarytool credentials profile; unset skips notarization in `make release` |
+| `INKS_NOTARY_KEYCHAIN` | Keychain holding that profile (default: login) |
+
+One-time setup:
+
+1. Create a **Developer ID Application** certificate (Xcode › Settings › Accounts › Manage Certificates, or developer.apple.com). `security find-identity -v -p codesigning` should list it.
+2. Create an App Store Connect API key (App Store Connect › Users and Access › Integrations › Team Keys, Developer access) and save it for notarytool:
+
+   ```bash
+   xcrun notarytool store-credentials inks-notary \
+     --key ~/Downloads/AuthKey_ABC123DEFG.p8 --key-id ABC123DEFG \
+     --issuer 00000000-0000-0000-0000-000000000000
+   ```
+
+3. To sign over SSH, where the login keychain stays locked, put the certificate (exported as a `.p12` with its private key) and the notary profile in a keychain of their own:
+
+   ```bash
+   KC=~/Library/Keychains/inks-signing.keychain-db
+   security create-keychain -p "$KC_PASSWORD" $KC
+   security set-keychain-settings -lut 21600 $KC   # lock after 6 hours idle
+   security import DeveloperID.p12 -k $KC -T /usr/bin/codesign
+   security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASSWORD" $KC   # no GUI prompt
+   security list-keychains -d user -s $KC ~/Library/Keychains/login.keychain-db
+   xcrun notarytool store-credentials inks-notary --keychain $KC --key … --key-id … --issuer …
+   ```
+
+   Then release with `INKS_SIGN_KEYCHAIN=$KC INKS_SIGN_KEYCHAIN_PASSWORD=… INKS_NOTARY_KEYCHAIN=$KC`. If `find-identity` calls the certificate untrusted, install Apple's *Developer ID - G2* intermediate certificate from apple.com/certificateauthority.
 
 ## Continuous integration
 
 `.gitea/workflows/` holds two Gitea Actions workflows:
 
 - **CI** (every push to `main` and every pull request) runs on the Linux runner (`nuc-docker`): formatting, then `go vet` and unit tests for every package except `internal/ui` and `cmd/inks`, which need Cocoa. Run `make test app selftest` on a Mac for those.
-- **Release** (tags `v*`, which must match `VERSION`): tests, then builds and publishes the disk image.
+- **Release** (tags `v*`, which must match `VERSION`): tests, then builds, signs, notarizes and publishes the disk image. It takes `INKS_SIGN_IDENTITY`, `INKS_SIGN_KEYCHAIN`, `INKS_NOTARY_PROFILE` and `INKS_NOTARY_KEYCHAIN` from repository variables and `INKS_SIGN_KEYCHAIN_PASSWORD` from a secret; without them the image is signed ad hoc.
 
 Release needs a macOS [act_runner](https://docs.gitea.com/usage/actions/act-runner) registered with the label `macos` and running in host mode (not Docker), with the Xcode Command Line Tools installed. If the automatic token can't create releases, add a personal access token with repository write access as the `RELEASE_TOKEN` secret.
 
