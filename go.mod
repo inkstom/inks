@@ -5,8 +5,8 @@ go 1.27.1
 require (
 	gioui.org v0.10.3
 	github.com/alecthomas/chroma/v3 v3.1.1
-	github.com/dlclark/regexp2/v2 v2.19.0
-	github.com/yuin/goldmark v1.8.8
+	github.com/dlclark/regexp2/v2 v2.20.0
+	github.com/yuin/goldmark/v2 v2.2.1
 	golang.org/x/image v0.49.0
 	golang.org/x/sys v0.51.0
 )
