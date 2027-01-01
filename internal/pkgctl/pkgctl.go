@@ -57,8 +57,13 @@ type Manager struct {
 	Packages string // Packages folder
 	Cache    string // cache folder
 	Settings string // Packages.inks-settings (installed list)
-	client   *http.Client
-	index    *Index
+	// PythonExe runs plugins; Python ("3.14") picks library wheels and is
+	// asked from PythonExe when empty.
+	PythonExe string
+	Python    string
+	client    *http.Client
+	index     *Index
+	libs      map[string][]libRelease
 }
 
 func New(packages, cache, settingsFile string) *Manager {
@@ -223,29 +228,13 @@ func (m *Manager) Install(name string, log func(string)) (string, error) {
 	if p == nil {
 		return "", fmt.Errorf("%s is not available for this editor", name)
 	}
-	for _, dep := range append(p.Release.Dependencies, p.Release.Libraries...) {
-		d := idx.Deps[dep]
-		if d == nil {
-			log("dependency " + dep + " not found")
-			continue
-		}
-		dest := filepath.Join(m.Packages, dep)
-		if _, err := os.Stat(dest); err == nil {
-			continue
-		}
-		if err := m.download(d.Release.URL, dest); err != nil {
-			log("unable to install dependency " + dep + ": " + err.Error())
-			continue
-		}
-		order := d.LoadOrder
-		if order == "" {
-			order = "50"
-		}
-		_ = os.WriteFile(filepath.Join(dest, ".inks-dependency"), []byte(order), 0o644)
-		log("installed dependency " + dep)
-	}
-	if err := m.download(p.Release.URL, filepath.Join(m.Packages, name)); err != nil {
+	dest := filepath.Join(m.Packages, name)
+	if err := m.download(p.Release.URL, dest); err != nil {
 		return "", err
+	}
+	seen := map[string]bool{}
+	for _, dep := range append(append(p.Release.Dependencies, p.Release.Libraries...), declaredDeps(dest)...) {
+		m.installDep(dep, log, seen)
 	}
 	m.setInstalled(name, true)
 	return p.Release.Version, nil

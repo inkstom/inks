@@ -581,7 +581,7 @@ func (a *App) showSymbolPicker(syms []projectSymbol, initial string, jump func(p
 // this file first, then across the project.
 func (a *App) gotoDefinition() {
 	d := a.doc()
-	if d == nil {
+	if d == nil || a.lspRun("lsp_symbol_definition", d, nil) {
 		return
 	}
 	r := d.M.MainSel()

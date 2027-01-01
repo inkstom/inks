@@ -295,6 +295,7 @@ func (a *App) layoutEditor(gtx layout.Context, d *Doc) layout.Dimensions {
 		a.drawRow(gtx, d, r, tx, r.y+baseline, g)
 	}
 	a.drawPhantoms(gtx, d, vis, tx, baseline, g)
+	a.drawAnnotations(gtx, d, vis, tx, baseline, g)
 	// Fold markers after the header line of each fold.
 	if len(d.folds) > 0 {
 		d.foldMarks = d.foldMarks[:0]
@@ -380,6 +381,7 @@ func (a *App) layoutEditor(gtx layout.Context, d *Doc) layout.Dimensions {
 			if r.seg > 0 {
 				continue
 			}
+			a.drawRegionIcon(gtx, d, r, g)
 			n := strconv.Itoa(r.line + 1)
 			w := int(float32(len(n)) * g.met.Advance)
 			c := s.Gutter
@@ -565,7 +567,7 @@ func (a *App) editorPointer(gtx layout.Context, d *Doc, g editorGeom) {
 	for {
 		ev, ok := gtx.Event(pointer.Filter{
 			Target:  a.editorTag,
-			Kinds:   pointer.Press | pointer.Drag | pointer.Release | pointer.Scroll,
+			Kinds:   pointer.Press | pointer.Drag | pointer.Release | pointer.Scroll | pointer.Move,
 			ScrollY: pointer.ScrollRange{Min: -1 << 30, Max: 1 << 30},
 			ScrollX: pointer.ScrollRange{Min: -1 << 30, Max: 1 << 30},
 		})
@@ -648,6 +650,8 @@ func (a *App) editorPointer(gtx layout.Context, d *Doc, g editorGeom) {
 			} else if e.Position.Y > float32(g.rect.Dy()) {
 				d.scrollY += float32(g.lineH)
 			}
+		case pointer.Move:
+			a.hoverMoved(d, a.posAt(d, g, e.Position))
 		case pointer.Release:
 			d.dragging = false
 			m.SetSels(m.Sels, m.Main)

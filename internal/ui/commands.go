@@ -463,6 +463,7 @@ func (a *App) registerCommands() {
 
 	a.registerPackageCommands(reg)
 	a.registerClassicCommands(reg, text)
+	a.registerLSPCommands(reg)
 	tx("sort_lines_case_sensitive", "Text: Sort Lines (Case Sensitive)", func(t string) (string, error) { return texttools.SortLines(t, "case", false, 0, ""), nil })
 
 	// Folding, bookmarks, jumps, macros

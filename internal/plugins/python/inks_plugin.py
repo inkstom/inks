@@ -154,7 +154,10 @@ class BackInputHandler(CommandInputHandler):
 all_command_classes = [[], [], []]  # application, window, text
 all_callbacks = {}
 view_event_listener_classes = []
+text_change_listener_classes = []
 _view_listeners = {}  # view id -> [instances]
+view_event_listeners = _view_listeners  # the name packages look up
+_text_listeners = {}  # buffer id -> [TextChangeListener instances]
 _event_listeners = []
 _plugins = {}  # module name -> module
 
@@ -183,29 +186,50 @@ def _kind(cls):
     return 'app'
 
 
+_owner = {}  # registered class -> the plugin module that registered it
+
+
 def _register_module(module):
+    """Registers the plugin classes in a module's namespace, including ones
+    it imports from elsewhere (as packages expect), each class once."""
+    bases = (ApplicationCommand, WindowCommand, TextCommand, ViewEventListener, EventListener, TextChangeListener)
     for name, obj in list(vars(module).items()):
-        if not inspect.isclass(obj) or obj.__module__ != module.__name__:
+        if not inspect.isclass(obj) or obj in bases or obj in _owner:
             continue
-        if issubclass(obj, (ApplicationCommand, WindowCommand, TextCommand)) and obj not in (ApplicationCommand, WindowCommand, TextCommand):
+        if issubclass(obj, (ApplicationCommand, WindowCommand, TextCommand)):
             idx = {'app': 0, 'window': 1, 'text': 2}[_kind(obj)]
             all_command_classes[idx].append(obj)
-        elif issubclass(obj, ViewEventListener) and obj is not ViewEventListener:
+        elif issubclass(obj, ViewEventListener):
             view_event_listener_classes.append(obj)
-        elif issubclass(obj, EventListener) and obj is not EventListener:
+        elif issubclass(obj, TextChangeListener):
+            text_change_listener_classes.append(obj)
+        elif issubclass(obj, EventListener):
             try:
                 _event_listeners.append(obj())
             except Exception:
                 traceback.print_exc()
+                continue
+        else:
+            continue
+        _owner[obj] = module.__name__
 
 
 def _unregister_module(modname):
+    mine = lambda c: _owner.get(c) == modname  # noqa: E731
     for lst in all_command_classes:
-        lst[:] = [c for c in lst if c.__module__ != modname]
-    view_event_listener_classes[:] = [c for c in view_event_listener_classes if c.__module__ != modname]
-    _event_listeners[:] = [l for l in _event_listeners if type(l).__module__ != modname]
+        lst[:] = [c for c in lst if not mine(c)]
+    view_event_listener_classes[:] = [c for c in view_event_listener_classes if not mine(c)]
+    text_change_listener_classes[:] = [c for c in text_change_listener_classes if not mine(c)]
+    _event_listeners[:] = [l for l in _event_listeners if not mine(type(l))]
     for vid in list(_view_listeners):
-        _view_listeners[vid] = [l for l in _view_listeners[vid] if type(l).__module__ != modname]
+        _view_listeners[vid] = [l for l in _view_listeners[vid] if not mine(type(l))]
+    for bid in list(_text_listeners):
+        for l in _text_listeners[bid]:
+            if mine(type(l)):
+                _safe(l.detach, None)
+        _text_listeners[bid] = [l for l in _text_listeners[bid] if not mine(type(l))]
+    for c in [c for c in _owner if mine(c)]:
+        del _owner[c]
 
 
 def _find_command(name):
@@ -228,7 +252,9 @@ def _ensure_package(pkg, path):
     sys.modules[pkg] = m
 
 
-def _load_file(pkg, path):
+def _load_file(pkg, path, deferred=None):
+    """Imports a plugin. plugin_loaded() runs now, or is appended to
+    deferred to run once every plugin has been imported (at startup)."""
     mod = os.path.splitext(os.path.basename(path))[0]
     modname = '%s.%s' % (pkg, mod)
     if modname in _plugins:
@@ -247,12 +273,19 @@ def _load_file(pkg, path):
     _plugins[modname] = module
     _register_module(module)
     if hasattr(module, 'plugin_loaded'):
-        try:
-            module.plugin_loaded()
-        except Exception:
-            traceback.print_exc()
+        if deferred is not None:
+            deferred.append(module.plugin_loaded)
+        else:
+            _safe_call(module.plugin_loaded)
     print('loaded plugin %s' % modname)
     return modname
+
+
+def _safe_call(fn):
+    try:
+        fn()
+    except Exception:
+        traceback.print_exc()
 
 
 def _unload(modname):
@@ -331,13 +364,16 @@ def load_plugins():
     lib = os.path.join(os.path.dirname(inks.packages_path()), 'Lib', 'python3')
     if os.path.isdir(lib) and lib not in sys.path:
         sys.path.insert(0, lib)
+    deferred = []
     for pkg, path in _package_dirs():
         _ensure_package(pkg, path)
         for name in sorted(os.listdir(path)):
             if name.endswith('.py') and not name.startswith('.'):
-                m = _load_file(pkg, os.path.join(path, name))
+                m = _load_file(pkg, os.path.join(path, name), deferred)
                 if m:
                     loaded.append(m)
+    for fn in deferred:
+        _safe_call(fn)
     _call_listeners('on_init', [])
     return {'plugins': loaded, 'commands': _command_list(), 'events': _event_names(),
             'packages': [p for p, _ in _package_dirs()]}
@@ -370,6 +406,8 @@ def _event_names():
         for e in EVENTS:
             if hasattr(cls, e) or hasattr(cls, e + '_async'):
                 names.add(e)
+    if text_change_listener_classes:
+        names.update(('on_text_changed', 'on_load', 'on_activated', 'on_close'))
     return sorted(names)
 
 
@@ -476,6 +514,7 @@ def _safe(fn, default):
 def _listeners_for_view(view_id):
     if view_id not in _view_listeners:
         view = inks.View(view_id)
+        _text_listeners_for(view_id)  # attach buffer listeners before view listeners look for them
         lst = []
         for cls in view_event_listener_classes:
             try:
@@ -485,6 +524,94 @@ def _listeners_for_view(view_id):
                 traceback.print_exc()
         _view_listeners[view_id] = lst
     return _view_listeners[view_id]
+
+
+def check_view_event_listeners(view):
+    _listeners_for_view(view.id())
+
+
+def _text_listeners_for(buffer_id):
+    if buffer_id not in _text_listeners:
+        buf = inks.Buffer(buffer_id, inks.View(buffer_id))
+        lst = []
+        for cls in text_change_listener_classes:
+            try:
+                if cls.is_applicable(buf):
+                    inst = cls()
+                    inst.attach(buf)
+                    lst.append(inst)
+            except Exception:
+                traceback.print_exc()
+        _text_listeners[buffer_id] = lst
+    return _text_listeners[buffer_id]
+
+
+def _text_changed(buffer_id, raw):
+    changes = [inks.TextChange(inks.HistoricPosition(*c[0:5]), inks.HistoricPosition(*c[5:10]), c[12], c[11], c[10])
+               for c in raw]
+    for l in _text_listeners_for(buffer_id):
+        for name in ('on_text_changed', 'on_text_changed_async'):
+            fn = getattr(l, name, None)
+            if fn:
+                try:
+                    fn(changes)
+                except Exception:
+                    traceback.print_exc()
+
+
+def _completion_json(it):
+    if isinstance(it, inks.CompletionItem):
+        fmt = int(it.completion_format)
+        return {'label': it.trigger, 'apply': it.completion, 'detail': it.annotation,
+                'snippet': fmt == inks.COMPLETION_FORMAT_SNIPPET, 'command': fmt == inks.COMPLETION_FORMAT_COMMAND,
+                'keep_prefix': bool(int(it.flags) & inks.COMPLETION_FLAG_KEEP_PREFIX), 'kind': list(it.kind)[:3]}
+    if isinstance(it, (list, tuple)):
+        trig = str(it[0])
+        label, _, detail = trig.partition('\t')
+        apply = str(it[1]) if len(it) > 1 else label
+        return {'label': label, 'apply': apply, 'detail': detail, 'snippet': '$' in apply}
+    return {'label': str(it), 'apply': str(it)}
+
+
+def _query_completions(view_id, args):
+    """Collects completions; a CompletionList filled in later makes the
+    answer wait for it (up to a few seconds)."""
+    results = _call_listeners('on_query_completions', [inks.View(view_id)] + args, view_id, collect=True)
+    out, flags, pending = [], [0], []
+    deferred = _host.Deferred()
+
+    def add(items, f):
+        flags[0] |= int(f)
+        for it in items or []:
+            out.append(_completion_json(it))
+
+    def finish():
+        deferred.resolve({'items': out, 'flags': flags[0]})
+
+    for r in results:
+        if isinstance(r, inks.CompletionList):
+            if r.completions is None:
+                pending.append(r)
+            else:
+                add(r.completions, r.flags)
+        elif isinstance(r, tuple):
+            add(r[0], r[1])
+        else:
+            add(r, 0)
+    if not pending:
+        return {'items': out, 'flags': flags[0]}
+    left = [len(pending)]
+
+    def arrived(cl):
+        add(cl.completions, cl.flags)
+        left[0] -= 1
+        if left[0] == 0:
+            finish()
+
+    for cl in pending:
+        cl.target = arrived
+    _host.add_timer(finish, 5000)
+    return deferred
 
 
 def _call_listeners(event, args, view_id=None, collect=False):
@@ -516,9 +643,17 @@ def event(name, view=None, window=None, args=None):
     if name in ('on_new_window', 'on_pre_close_window', 'on_load_project', 'on_pre_save_project', 'on_post_save_project', 'on_pre_close_project'):
         _call_listeners(name, [w])
         return None
-    if name == 'on_close' and view in _view_listeners:
-        _call_listeners(name, [v], view)
-        _view_listeners.pop(view, None)
+    if name == 'on_text_changed':
+        _text_changed(view, args[0] if args else [])
+        return None
+    if name == 'on_close':
+        if view in _view_listeners:
+            _call_listeners(name, [v], view)
+            _view_listeners.pop(view, None)
+        else:
+            _call_listeners(name, [v])
+        for l in _text_listeners.pop(view, []):
+            _safe(l.detach, None)
         return None
     if name == 'on_query_context':
         for r in _call_listeners(name, [v] + args, view, collect=True):
@@ -526,28 +661,7 @@ def event(name, view=None, window=None, args=None):
                 return bool(r)
         return None
     if name == 'on_query_completions':
-        out = []
-        flags = 0
-        for r in _call_listeners(name, [v] + args, view, collect=True):
-            items = r
-            if isinstance(r, inks.CompletionList):
-                items = r.completions or []
-                flags |= r.flags
-            elif isinstance(r, tuple):
-                items, f = r
-                flags |= f
-            for it in items or []:
-                if isinstance(it, inks.CompletionItem):
-                    out.append({'label': it.trigger, 'apply': it.completion, 'detail': it.annotation,
-                                'snippet': it.completion_format == inks.COMPLETION_FORMAT_SNIPPET})
-                elif isinstance(it, (list, tuple)):
-                    trig = str(it[0])
-                    label, _, detail = trig.partition('\t')
-                    out.append({'label': label, 'apply': str(it[1]) if len(it) > 1 else label, 'detail': detail,
-                                'snippet': '$' in (str(it[1]) if len(it) > 1 else '')})
-                else:
-                    out.append({'label': str(it), 'apply': str(it)})
-        return {'items': out, 'flags': flags}
+        return _query_completions(view, args)
     if name == 'on_hover':
         _call_listeners(name, [v] + args, view)
         return None

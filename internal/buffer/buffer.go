@@ -87,6 +87,8 @@ type Buffer struct {
 	// EditHooks see each replacement (old range e, new end) so positions
 	// kept outside the buffer can follow edits with MapPos.
 	EditHooks []func(e Edit, newEnd Pos)
+	// Removed is the text the edit being reported to EditHooks replaced.
+	Removed string
 }
 
 // New creates a buffer from text ("\n" separated; "\r\n" is normalized).
@@ -273,6 +275,7 @@ func (b *Buffer) replace(e Edit) (Edit, Pos) {
 		last = e.End.Line
 	}
 	b.notify(e.Start.Line, last)
+	b.Removed = removed
 	for _, h := range b.EditHooks {
 		h(e, newEnd)
 	}

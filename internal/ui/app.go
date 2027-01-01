@@ -719,6 +719,10 @@ func (a *App) save(d *Doc, then func()) {
 		a.saveAs(d, then)
 		return
 	}
+	then, wait := a.lspBeforeSave(d, then)
+	if wait {
+		return
+	}
 	a.py.event("on_pre_save", d, nil, nil)
 	if err := d.Save(a.set); err != nil {
 		go platform.Message("Unable to save "+tildify(d.Path), err.Error())

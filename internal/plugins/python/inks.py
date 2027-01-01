@@ -4,10 +4,12 @@ Objects are thin handles: every method forwards to the editor over the
 plugin host's RPC channel.
 """
 
+import enum
 import json
 import os
 import re
 import sys
+import threading
 
 import compat as _compat
 import plugin_host as _host
@@ -98,6 +100,168 @@ KIND_SNIPPET = (8, 's', 'Snippet')
 
 COMPLETION_FORMAT_TEXT = 0
 COMPLETION_FORMAT_SNIPPET = 1
+COMPLETION_FORMAT_COMMAND = 2
+COMPLETION_FLAG_KEEP_PREFIX = 1
+
+NO_UNDO = 8192
+FORCE_CLONE = 256
+KEEP_ON_SELECTION_MODIFIED = 16
+OP_EQUAL = 0
+OP_NOT_EQUAL = 1
+OP_REGEX_MATCH = 2
+OP_NOT_REGEX_MATCH = 3
+OP_REGEX_CONTAINS = 4
+OP_NOT_REGEX_CONTAINS = 5
+
+# The enum spellings of the same constants (newer plugin API).
+
+
+class HoverZone(enum.IntEnum):
+    TEXT = 1
+    GUTTER = 2
+    MARGIN = 3
+
+
+class NewFileFlags(enum.IntFlag):
+    NONE = 0
+    ENCODED_POSITION = 1
+    TRANSIENT = 4
+    FORCE_GROUP = 8
+    SEMI_TRANSIENT = 16
+    ADD_TO_SELECTION = 32
+    REPLACE_MRU = 64
+    CLEAR_TO_RIGHT = 128
+    FORCE_CLONE = 256
+
+
+class FindFlags(enum.IntFlag):
+    NONE = 0
+    LITERAL = 1
+    IGNORECASE = 2
+    WHOLEWORD = 4
+    REVERSE = 8
+    WRAP = 16
+
+
+class QuickPanelFlags(enum.IntFlag):
+    NONE = 0
+    MONOSPACE_FONT = 1
+    KEEP_OPEN_ON_FOCUS_LOST = 2
+    WANT_EVENT = 4
+
+
+class PopupFlags(enum.IntFlag):
+    NONE = 0
+    COOPERATE_WITH_AUTO_COMPLETE = 2
+    HIDE_ON_MOUSE_MOVE = 4
+    HIDE_ON_MOUSE_MOVE_AWAY = 8
+    KEEP_ON_SELECTION_MODIFIED = 16
+    HIDE_ON_CHARACTER_EVENT = 32
+
+
+class RegionFlags(enum.IntFlag):
+    NONE = 0
+    DRAW_EMPTY = 1
+    HIDE_ON_MINIMAP = 2
+    DRAW_EMPTY_AS_OVERWRITE = 4
+    PERSISTENT = 16
+    DRAW_NO_FILL = 32
+    HIDDEN = 128
+    DRAW_NO_OUTLINE = 256
+    DRAW_SOLID_UNDERLINE = 512
+    DRAW_STIPPLED_UNDERLINE = 1024
+    DRAW_SQUIGGLY_UNDERLINE = 2048
+    NO_UNDO = 8192
+
+
+class QueryOperator(enum.IntEnum):
+    EQUAL = 0
+    NOT_EQUAL = 1
+    REGEX_MATCH = 2
+    NOT_REGEX_MATCH = 3
+    REGEX_CONTAINS = 4
+    NOT_REGEX_CONTAINS = 5
+
+
+class PointClassification(enum.IntFlag):
+    NONE = 0
+    WORD_START = 1
+    WORD_END = 2
+    PUNCTUATION_START = 4
+    PUNCTUATION_END = 8
+    SUB_WORD_START = 16
+    SUB_WORD_END = 32
+    LINE_START = 64
+    LINE_END = 128
+    EMPTY_LINE = 256
+
+
+class AutoCompleteFlags(enum.IntFlag):
+    NONE = 0
+    INHIBIT_WORD_COMPLETIONS = 8
+    INHIBIT_EXPLICIT_COMPLETIONS = 16
+    DYNAMIC_COMPLETIONS = 32
+    INHIBIT_REORDER = 128
+
+
+class CompletionItemFlags(enum.IntFlag):
+    NONE = 0
+    KEEP_PREFIX = 1
+
+
+class DialogResult(enum.IntEnum):
+    CANCEL = 0
+    YES = 1
+    NO = 2
+
+
+class PhantomLayout(enum.IntEnum):
+    INLINE = 0
+    BELOW = 1
+    BLOCK = 2
+
+
+class KindId(enum.IntEnum):
+    AMBIGUOUS = 0
+    KEYWORD = 1
+    TYPE = 2
+    FUNCTION = 3
+    NAMESPACE = 4
+    NAVIGATION = 5
+    MARKUP = 6
+    VARIABLE = 7
+    SNIPPET = 8
+    COLOR_REDISH = 9
+    COLOR_ORANGISH = 10
+    COLOR_YELLOWISH = 11
+    COLOR_GREENISH = 12
+    COLOR_CYANISH = 13
+    COLOR_BLUISH = 14
+    COLOR_PURPLISH = 15
+    COLOR_PINKISH = 16
+    COLOR_DARK = 17
+    COLOR_LIGHT = 18
+
+
+class CompletionFormat(enum.IntEnum):
+    TEXT = 0
+    SNIPPET = 1
+    COMMAND = 2
+
+
+class SymbolSource(enum.IntEnum):
+    ANY = 0
+    INDEX = 1
+    OPEN_FILES = 2
+
+
+class SymbolType(enum.IntEnum):
+    ANY = 0
+    DEFINITION = 1
+    REFERENCE = 2
+
+
+Kind = tuple
 
 
 def _call(method, **params):
@@ -177,6 +341,24 @@ def get_clipboard(size_limit=16777216):
     return _call('get_clipboard') or ''
 
 
+def get_clipboard_async(callback, size_limit=16777216):
+    set_timeout(lambda: callback(get_clipboard()))
+
+
+def syntax_from_path(path):
+    name = os.path.splitext(os.path.basename(path))[0]
+    found = find_syntax_by_name(name)
+    return found[0] if found else None
+
+
+def format_command(cmd, args=None):
+    return cmd if args is None else '%s %s' % (cmd, json.dumps(args))
+
+
+def _buffers():
+    return [View(v).buffer() for w in windows() for v in _call('window_views', window=w.window_id, group=-1)]
+
+
 def set_timeout(fn, delay=0):
     _host.add_timer(fn, delay)
 
@@ -223,7 +405,7 @@ def windows():
 
 
 def find_resources(pattern):
-    return _call('find_resources', pattern=pattern)
+    return _call('find_resources', pattern=pattern) or []
 
 
 def load_resource(name):
@@ -415,7 +597,7 @@ class Region(object):
 
 
 def _regions(raw):
-    return [Region(a, b) for a, b in raw]
+    return [Region(a, b) for a, b in raw or []]
 
 
 def _raw(regions):
@@ -433,12 +615,17 @@ def _raw(regions):
 class Selection(object):
     def __init__(self, view_id):
         self.view_id = view_id
+        self._cleared = False  # the editor keeps a caret; empty until the next add
 
     def _get(self):
+        if self._cleared:
+            return []
         return _regions(_call('view_sel', view=self.view_id))
 
     def _set(self, regions):
-        _call('view_set_sel', view=self.view_id, regions=_raw(regions))
+        self._cleared = not regions
+        if regions:
+            _call('view_set_sel', view=self.view_id, regions=_raw(regions))
 
     def __len__(self):
         return len(self._get())
@@ -571,7 +758,7 @@ class _NamedSettings(object):
         self.reload()
 
     def reload(self):
-        self.base = {}
+        self.base = _compat.settings_defaults(self.name)
         packages = packages_path()
         try:
             names = sorted(os.listdir(packages))
@@ -728,6 +915,12 @@ class View(object):
     def window(self):
         wid = self._c('view_window')
         return Window(wid) if wid is not None else None
+
+    def sheet(self):
+        return Sheet(self) if self.window() else None
+
+    def sheet_id(self):
+        return self.view_id
 
     def clones(self):
         return [View(v) for v in self._c('view_clones')]
@@ -912,19 +1105,19 @@ class View(object):
         return tuple(self._c('view_rowcol', pt=tp))
 
     def rowcol_utf8(self, tp):
-        return self.rowcol(tp)
+        return tuple(self._c('view_rowcol', pt=tp, unit='utf8'))
 
     def rowcol_utf16(self, tp):
-        return self.rowcol(tp)
+        return tuple(self._c('view_rowcol', pt=tp, unit='utf16'))
 
     def text_point(self, row, col, *, clamp_column=False):
         return self._c('view_text_point', row=row, col=col)
 
     def text_point_utf8(self, row, col, *, clamp_column=False):
-        return self.text_point(row, col)
+        return self._c('view_text_point', row=row, col=col, unit='utf8')
 
     def text_point_utf16(self, row, col, *, clamp_column=False):
-        return self.text_point(row, col)
+        return self._c('view_text_point', row=row, col=col, unit='utf16')
 
     def visible_region(self):
         return Region(*self._c('view_visible_region'))
@@ -983,8 +1176,9 @@ class View(object):
         return regions
 
     def add_regions(self, key, regions, scope='', icon='', flags=0, annotations=None, annotation_color='', on_navigate=None, on_close=None):
-        self._c('view_add_regions', key=key, regions=_raw(regions), scope=scope, icon=icon, flags=flags,
-                annotations=annotations or [])
+        self._c('view_add_regions', key=key, regions=_raw(regions), scope=scope, icon=icon, flags=int(flags),
+                annotations=annotations or [], annotation_color=annotation_color,
+                on_navigate=_register_callback(on_navigate))
 
     def get_regions(self, key):
         return _regions(self._c('view_get_regions', key=key))
@@ -1064,7 +1258,8 @@ class View(object):
 
     def show_popup(self, content, flags=0, location=-1, max_width=320, max_height=240, on_navigate=None, on_hide=None):
         nav = _register_callback(on_navigate) if on_navigate else None
-        self._c('view_show_popup', content=content, location=location, max_width=max_width, max_height=max_height, on_navigate=nav)
+        self._c('view_show_popup', content=content, location=location, max_width=max_width, max_height=max_height,
+                on_navigate=nav, on_hide=_register_callback(on_hide), flags=int(flags))
 
     def update_popup(self, content):
         self._c('view_update_popup', content=content)
@@ -1159,9 +1354,10 @@ class Window(object):
     def new_html_sheet(self, name, contents, flags=0, group=-1):
         v = self.new_file()
         v.set_name(name)
-        v.run_command('append', {'characters': re.sub(r'<[^>]+>', '', contents)})
         v.set_scratch(True)
-        return Sheet(v)
+        sheet = HtmlSheet(v)
+        sheet.set_contents(contents)
+        return sheet
 
     def run_command(self, cmd, args=None):
         _call('run_command', name=cmd, args=args or {}, target='window', window=self.window_id)
@@ -1222,6 +1418,10 @@ class Window(object):
 
     def selected_sheets(self):
         v = self.active_view()
+        return [Sheet(v)] if v else []
+
+    def selected_sheets_in_group(self, group):
+        v = self.active_view_in_group(group)
         return [Sheet(v)] if v else []
 
     def active_sheet_in_group(self, group):
@@ -1388,8 +1588,21 @@ class Sheet(object):
     def __init__(self, view):
         self._view = view
 
+    def __eq__(self, other):
+        return isinstance(other, Sheet) and other.id() == self.id()
+
+    def __hash__(self):
+        return hash(self.id())
+
+    def __repr__(self):
+        return 'Sheet(%r)' % self.id()
+
     def id(self):
         return self._view.view_id
+
+    def is_selected(self):
+        w = self._view.window()
+        return bool(w) and w.active_view() == self._view
 
     def view(self):
         return self._view
@@ -1408,6 +1621,27 @@ class Sheet(object):
 
     def is_transient(self):
         return False
+
+
+class HtmlSheet(Sheet):
+    """An HTML sheet, shown as a read-only text view of the HTML's text."""
+
+    def set_name(self, name):
+        self._view.set_name(name)
+
+    def set_contents(self, contents):
+        self._view.set_read_only(False)
+        self._view.run_command('select_all')
+        self._view.run_command('insert', {'characters': _call('html_text', html=contents) or ''})
+        self._view.set_read_only(True)
+
+
+class TextSheet(Sheet):
+    pass
+
+
+class ImageSheet(Sheet):
+    pass
 
 
 class QuickPanelItem(object):
@@ -1429,7 +1663,8 @@ class ListInputItem(object):
 
 class CompletionItem(object):
     def __init__(self, trigger, annotation='', completion='', completion_format=COMPLETION_FORMAT_TEXT,
-                 kind=KIND_AMBIGUOUS, details=''):
+                 kind=KIND_AMBIGUOUS, details='', flags=0):
+        self.flags = flags
         self.trigger = trigger
         self.annotation = annotation
         self.completion = completion or trigger
@@ -1443,22 +1678,50 @@ class CompletionItem(object):
 
     @classmethod
     def command_completion(cls, trigger, command, args=None, annotation='', kind=KIND_AMBIGUOUS, details=''):
-        return cls(trigger, annotation, trigger, COMPLETION_FORMAT_TEXT, kind, details)
+        return cls(trigger, annotation, format_command(command, args), COMPLETION_FORMAT_COMMAND, kind, details)
 
 
 class CompletionList(object):
+    """Completions that may arrive later: set_completions() delivers them."""
+
     def __init__(self, completions=None, flags=0):
         self.completions = completions
         self.flags = flags
-        self.target = None
+        self.target = None  # called with the list once completions are set
 
     def set_completions(self, completions, flags=0):
         self.completions = completions
         self.flags = flags
+        if self.target is not None:
+            target, self.target = self.target, None
+            set_timeout(lambda: target(self))
 
 
 class HistoricPosition(object):
-    pass
+    __slots__ = ('pt', 'row', 'col', 'col_utf16', 'col_utf8')
+
+    def __init__(self, pt, row, col, col_utf16, col_utf8):
+        self.pt, self.row, self.col, self.col_utf16, self.col_utf8 = pt, row, col, col_utf16, col_utf8
+
+    def __repr__(self):
+        return 'HistoricPosition(pt=%d, row=%d, col=%d)' % (self.pt, self.row, self.col)
+
+
+class TextChange(object):
+    __slots__ = ('a', 'b', 'len_utf16', 'len_utf8', 'str')
+
+    def __init__(self, a, b, len_utf16, len_utf8, str):
+        self.a, self.b, self.len_utf16, self.len_utf8, self.str = a, b, len_utf16, len_utf8, str
+
+    def __repr__(self):
+        return 'TextChange(%r, %r, %r)' % (self.a, self.b, self.str)
+
+
+class ContextStackFrame(object):
+    def __init__(self, context_name, source_file, source_location):
+        self.context_name = context_name
+        self.source_file = source_file
+        self.source_location = source_location
 
 
 class Html(object):
