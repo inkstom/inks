@@ -446,6 +446,8 @@ Once a release is signed with a Developer ID, inks copies signed that way only a
 
 Release needs a macOS [act_runner](https://docs.gitea.com/usage/actions/act-runner) registered with the label `macos` and running in host mode (not Docker), with the Xcode Command Line Tools installed. If the automatic token can't create releases, add a personal access token with repository write access as the `RELEASE_TOKEN` secret.
 
+If inks saves you time, you can [buy me a coffee](https://buymeacoffee.com/inkstom).
+
 ## License
 
 Apache-2.0, see [LICENSE](LICENSE). The side bar icons and their fonts are by their authors under the MIT, ISC and SIL OFL licenses; see [internal/icons/LICENSES.md](internal/icons/LICENSES.md).
