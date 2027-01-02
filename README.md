@@ -389,7 +389,7 @@ Releases are published on [GitHub](https://github.com/inkstom/inks/releases) fro
 3. Test, build, sign and notarize the disk image (one-time setup below) and write `dist/SHA256SUMS`, then publish both with the version's changelog section as the release notes:
 
    ```bash
-   export INKS_SIGN_IDENTITY="Developer ID Application: THOMAS MICHAEL INKS (NZB75PW5GN)"
+   export INKS_SIGN_IDENTITY="Developer ID Application: THOMAS MICHAEL INKS (RNW2WR3739)"
    export INKS_NOTARY_PROFILE=inks-notary
    make release
    awk '/^## 1.0.1 /{f=1;next} /^## /{f=0} f' CHANGELOG.md > dist/notes.md
