@@ -13,6 +13,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp build/inks "$APP/Contents/MacOS/inks"
 cp build-resources/icon.icns "$APP/Contents/Resources/inks.icns"
+cp build-resources/Credits.rtf "$APP/Contents/Resources/Credits.rtf"
 mkdir -p "$APP/Contents/Resources/bin"
 cp bin/inks "$APP/Contents/Resources/bin/inks"
 cat > "$APP/Contents/Info.plist" <<PLIST
